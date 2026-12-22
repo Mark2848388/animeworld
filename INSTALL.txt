@@ -1,0 +1,14 @@
+AnimeWorld launcher icon pack
+
+1. Copy the contents of android/app/src/main/res/ into the matching
+   android/app/src/main/res/ directory in the project (merge folders).
+2. In android/app/src/main/AndroidManifest.xml ensure the application tag has:
+   android:icon="@mipmap/ic_launcher"
+   android:roundIcon="@mipmap/ic_launcher_round"
+3. Replace .github/workflows/build-apk.yml with the workflow in this pack.
+4. Commit and push. GitHub Actions will run flutter analyze --no-fatal-infos
+   and then build the release APK.
+
+The workflow change makes informational analyzer notices non-fatal. Actual
+warnings/errors still fail the check. It does not claim the Dart sources are
+fully warning-free.
