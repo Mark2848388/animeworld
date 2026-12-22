@@ -11,6 +11,7 @@ class Anime {
     this.genres = const [],
     this.status = '',
     this.animeGoUrl = '',
+    this.altTitles = const [],
   });
 
   final int id;
@@ -24,6 +25,7 @@ class Anime {
   final List<String> genres;
   final String status;
   final String animeGoUrl;
+  final List<String> altTitles;
 
   factory Anime.fromAniList(Map<String, dynamic> json) {
     final title = json['title'] as Map<String, dynamic>? ?? {};
@@ -40,6 +42,7 @@ class Anime {
       episodes: json['episodes'] as int? ?? 0,
       genres: (json['genres'] as List? ?? []).map((e) => e.toString()).toList(),
       status: (json['status'] ?? '').toString(),
+      altTitles: [title['romaji'], title['english']].whereType<String>().toList(),
     );
   }
 }

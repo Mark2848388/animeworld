@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:webview_flutter_android/webview_flutter_android.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:video_player/video_player.dart';
 import '../data/animego_service.dart';
-import '../models/anime.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
 /// Hybrid playback:
@@ -11,10 +12,17 @@ import 'package:webview_flutter/webview_flutter.dart';
 ///   own player and its visible episode/voice controls can work.
 /// Protected streams are not extracted and provider restrictions are not bypassed.
 class PlayerScreen extends StatefulWidget {
-  const PlayerScreen({super.key, this.authorizedStreamUrl, this.animeGoPageUrl = ''});
+  const PlayerScreen({
+    super.key,
+    this.authorizedStreamUrl,
+    this.animeGoPageUrl = '',
+    this.animeTitle = '',
+    this.altTitles = const [],
+  });
   final String? authorizedStreamUrl;
   final String animeGoPageUrl;
   final String animeTitle;
+  final List<String> altTitles;
 
   @override
   State<PlayerScreen> createState() => _PlayerScreenState();
@@ -73,23 +81,30 @@ class _PlayerScreenState extends State<PlayerScreen> {
       .replaceAll(RegExp(r'[^a-zа-яё0-9]+', unicode: true), ' ')
       .trim();
 
+  /// Ищет страницу по всем известным названиям. Если точного совпадения нет,
+  /// открывает поиск AnimeGO, чтобы не включить другое аниме.
   Future<void> _resolveAnimeGoPage() async {
+    final titles = <String>{widget.animeTitle, ...widget.altTitles}
+        .where((t) => t.trim().isNotEmpty)
+        .toList();
+    if (titles.isEmpty) return;
+    final wanted = titles.map(_normalizeTitle).toSet();
     final service = AnimeGoService();
     try {
-      final results = await service.search(widget.animeTitle);
-      if (results.isEmpty) return;
-      final wanted = _normalizeTitle(widget.animeTitle);
-      Anime? best;
-      for (final item in results) {
-        if (_normalizeTitle(item.title) == wanted) {
-          best = item;
-          break;
+      for (final title in titles) {
+        try {
+          final results = await service.search(title);
+          for (final item in results) {
+            if (wanted.contains(_normalizeTitle(item.title))) {
+              _pageUrl = item.animeGoUrl;
+              return;
+            }
+          }
+        } catch (_) {
+          // Ниже откроется страница поиска в самом плеере.
         }
       }
-      best ??= results.first;
-      if (mounted) setState(() => _pageUrl = best!.animeGoUrl);
-    } catch (e) {
-      if (mounted) setState(() => _error = 'Не удалось найти страницу на AnimeGO: $e');
+      _pageUrl = Uri.https('animego.me', '/search/all', {'q': titles.first}).toString();
     } finally {
       service.dispose();
     }
@@ -101,6 +116,14 @@ class _PlayerScreenState extends State<PlayerScreen> {
       return;
     }
     final controller = WebViewController();
+    final platform = controller.platform;
+    if (platform is AndroidWebViewController) {
+      await platform.setMediaPlaybackRequiresUserGesture(false);
+      await platform.setCustomWidgetCallbacks(
+        onShowCustomWidget: _showFullscreen,
+        onHideCustomWidget: _hideFullscreen,
+      );
+    }
     await controller.setJavaScriptMode(JavaScriptMode.unrestricted);
     await controller.setBackgroundColor(Colors.black);
     await controller.setNavigationDelegate(NavigationDelegate(
@@ -128,6 +151,42 @@ class _PlayerScreenState extends State<PlayerScreen> {
     } catch (e) {
       if (mounted) setState(() => _error = 'Не удалось загрузить AnimeGO: $e');
     }
+  }
+
+  bool _fullscreen = false;
+
+  void _showFullscreen(Widget view, void Function() onHidden) {
+    if (!mounted || _fullscreen) return;
+    _fullscreen = true;
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+    SystemChrome.setPreferredOrientations([
+      DeviceOrientation.landscapeLeft,
+      DeviceOrientation.landscapeRight,
+    ]);
+    Navigator.of(context)
+        .push(MaterialPageRoute<void>(
+          builder: (_) => Scaffold(backgroundColor: Colors.black, body: view),
+        ))
+        .then((_) {
+      // Пользователь вышел кнопкой «Назад».
+      if (_fullscreen) {
+        _fullscreen = false;
+        _restoreSystemUi();
+        onHidden();
+      }
+    });
+  }
+
+  void _hideFullscreen() {
+    if (!mounted || !_fullscreen) return;
+    _fullscreen = false;
+    _restoreSystemUi();
+    Navigator.of(context).pop();
+  }
+
+  void _restoreSystemUi() {
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    SystemChrome.setPreferredOrientations(DeviceOrientation.values);
   }
 
   Future<void> _retry() async {

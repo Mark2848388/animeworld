@@ -28,6 +28,7 @@ class AnimeGoService {
       if (href == null || href.isEmpty) continue;
       final link = Uri.parse(_base).resolve(href).toString();
       if (!link.startsWith(_base) || link.contains('/player/')) continue;
+      if (!RegExp(r'/anime/[^/]*-\d+/?$').hasMatch(Uri.parse(link).path)) continue;
 
       final image = anchor.querySelector('img') ??
           anchor.parent?.querySelector('img') ??
