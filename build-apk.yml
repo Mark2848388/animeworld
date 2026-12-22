@@ -1,0 +1,78 @@
+name: Build AnimeWorld APK
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+    paths:
+      - 'lib/**'
+      - 'android/**'
+      - 'pubspec.yaml'
+      - '.github/workflows/build-apk.yml'
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Prepare Android Gradle wrapper
+        run: |
+          if [ ! -f android/gradlew ] || [ ! -f android/gradle/wrapper/gradle-wrapper.properties ]; then
+            flutter create --platforms=android --org com.animeworld --project-name animeworld /tmp/animeworld_template
+            cp /tmp/animeworld_template/android/gradlew android/gradlew
+            cp /tmp/animeworld_template/android/gradlew.bat android/gradlew.bat
+            mkdir -p android/gradle/wrapper
+            cp /tmp/animeworld_template/android/gradle/wrapper/* android/gradle/wrapper/
+          fi
+          chmod +x android/gradlew
+      - name: Install dependencies
+        run: flutter pub get
+      - name: Analyze Dart code
+        run: flutter analyze --no-fatal-infos
+      - name: Create temporary test signing key
+        shell: bash
+        run: |
+          keytool -genkeypair -v \
+            -keystore "$RUNNER_TEMP/animeworld-test-release.jks" \
+            -storepass "AnimeWorldTest123!" \
+            -alias "animeworld-test" \
+            -keypass "AnimeWorldTest123!" \
+            -keyalg RSA -keysize 2048 -validity 3650 \
+            -dname "CN=AnimeWorld Test, OU=Development, O=AnimeWorld, L=Test, S=Test, C=US"
+          {
+            echo "ANIMEWORLD_KEYSTORE=$RUNNER_TEMP/animeworld-test-release.jks"
+            echo "ANIMEWORLD_STORE_PASSWORD=AnimeWorldTest123!"
+            echo "ANIMEWORLD_KEY_ALIAS=animeworld-test"
+            echo "ANIMEWORLD_KEY_PASSWORD=AnimeWorldTest123!"
+          } >> "$GITHUB_ENV"
+      - name: Build signed release APK
+        run: flutter build apk --release
+      - name: Verify APK signature
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
+          if [ -z "$SDK_ROOT" ] || [ ! -d "$SDK_ROOT/build-tools" ]; then
+            echo "Android SDK build-tools directory was not found."
+            echo "ANDROID_SDK_ROOT=${ANDROID_SDK_ROOT:-unset}"
+            echo "ANDROID_HOME=${ANDROID_HOME:-unset}"
+            exit 1
+          fi
+          APKSIGNER="$(find "$SDK_ROOT/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          if [ -z "$APKSIGNER" ]; then
+            echo "apksigner was not found under $SDK_ROOT/build-tools"
+            find "$SDK_ROOT/build-tools" -maxdepth 2 -type f | head -80
+            exit 1
+          fi
+          echo "Using: $APKSIGNER"
+          "$APKSIGNER" verify --verbose build/app/outputs/flutter-apk/app-release.apk
+      - name: Upload signed APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: AnimeWorld-android-test-signed
+          path: build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error

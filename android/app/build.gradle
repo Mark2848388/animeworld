@@ -8,7 +8,10 @@ android {
     namespace "com.animeworld.app"
     compileSdk flutter.compileSdkVersion
     ndkVersion flutter.ndkVersion
-    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
     kotlinOptions { jvmTarget = JavaVersion.VERSION_17 }
     defaultConfig {
         applicationId "com.animeworld.app"
@@ -17,24 +20,22 @@ android {
         versionCode flutter.versionCode
         versionName flutter.versionName
     }
-
     signingConfigs {
         release {
-            def keystorePath = project.findProperty("ANIMEWORLD_KEYSTORE") ?: System.getenv("ANIMEWORLD_KEYSTORE")
-            def storePasswordValue = project.findProperty("ANIMEWORLD_STORE_PASSWORD") ?: System.getenv("ANIMEWORLD_STORE_PASSWORD")
-            def keyAliasValue = project.findProperty("ANIMEWORLD_KEY_ALIAS") ?: System.getenv("ANIMEWORLD_KEY_ALIAS")
-            def keyPasswordValue = project.findProperty("ANIMEWORLD_KEY_PASSWORD") ?: System.getenv("ANIMEWORLD_KEY_PASSWORD")
-            if (keystorePath && storePasswordValue && keyAliasValue && keyPasswordValue) {
-                storeFile file(keystorePath)
-                storePassword storePasswordValue
-                keyAlias keyAliasValue
-                keyPassword keyPasswordValue
+            def ks = System.getenv("ANIMEWORLD_KEYSTORE")
+            def sp = System.getenv("ANIMEWORLD_STORE_PASSWORD")
+            def aliasName = System.getenv("ANIMEWORLD_KEY_ALIAS")
+            def kp = System.getenv("ANIMEWORLD_KEY_PASSWORD")
+            if (ks && sp && aliasName && kp) {
+                storeFile file(ks)
+                storePassword sp
+                keyAlias aliasName
+                keyPassword kp
             } else {
-                throw new GradleException("Release signing is not configured. Run the CI test-keystore step or configure a permanent keystore.")
+                throw new GradleException("Missing temporary AnimeWorld release signing environment variables")
             }
         }
     }
-
     buildTypes {
         release {
             signingConfig signingConfigs.release
@@ -43,5 +44,4 @@ android {
         }
     }
 }
-
 flutter { source "../.." }

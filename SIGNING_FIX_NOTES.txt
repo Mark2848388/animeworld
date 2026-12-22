@@ -1,0 +1,7 @@
+AnimeWorld signing and apksigner path fix
+
+Complete Flutter project archive. The workflow creates a temporary test keystore, builds a release APK, locates apksigner inside Android SDK build-tools, verifies the signature, then uploads the APK as AnimeWorld-android-test-signed.
+
+Replace repository contents with the contents of the animeworld/ folder, commit, and run the Build AnimeWorld APK workflow.
+
+Temporary key is generated on each GitHub runner and is not committed. Each run creates a different key; uninstall an older test APK before installing a newly built one. This is testing-only. The archive has not been run in GitHub Actions; confirm the green workflow and signature verification after upload.
