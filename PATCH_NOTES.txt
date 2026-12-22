@@ -1,0 +1,15 @@
+AnimeWorld full project archive
+
+Included:
+- Full Flutter project from the latest AnimeGO integration source archive.
+- AnimeGO search/page integration and poster loading code from that source.
+- Android launcher icon assets (density-specific and adaptive).
+- Manifest references to the launcher icon.
+- Gradle configuration update for AGP 9.1.1 / Gradle 9.3.1 / Kotlin Gradle Plugin 2.4.20.
+- GitHub Actions workflow that runs flutter analyze --no-fatal-infos, builds release APK and uploads it as an artifact.
+
+Important:
+- This archive has not been compiled in this environment.
+- Native playback still requires a provider-authorized direct stream URL. A webpage or iframe URL is not itself a native media stream.
+- Existing project files are included; no claim is made that every feature is production-complete.
+- If the build reports a new plugin compatibility error, share the complete log and we can adjust the exact dependency versions.
