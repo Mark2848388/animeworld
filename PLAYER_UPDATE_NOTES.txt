@@ -1,0 +1,18 @@
+AnimeWorld hybrid player update
+
+Changes:
+- Added webview_flutter dependency.
+- PlayerScreen now loads the AnimeGO episode page inside Android WebView when no direct authorized stream URL is provided.
+- Keeps native video_player playback for direct HTTP(S) streams that the provider authorizes for external playback.
+- Added loading progress, retry, browser fallback and WebView back navigation.
+- Allows AnimeGO .me and .org page URLs.
+
+Important limitations:
+- The current AnimeGO catalogue adapter uses https://animego.me. AnimeGO may change domains, block embedded playback, require login, or restrict third-party WebViews.
+- If the provider blocks WebView embedding, use the in-app Open in browser fallback. This app does not extract protected stream URLs or bypass DRM, login, geo, anti-bot or provider restrictions.
+- The app's current Anime model does not yet contain episode-specific URLs. The detail page passes the anime page URL, so the provider's page itself must expose its episode selection/player.
+- This source archive has not been built or run on a device in this environment. Run GitHub Actions and test a real AnimeGO episode page.
+
+Additional integration:
+- DetailScreen now passes the anime title to PlayerScreen. If an AniList item has no AnimeGO URL, the player searches the public AnimeGO catalogue by title and opens the first matching page (preferring an exact normalized title match).
+- Search matching is best-effort; similarly named seasons, remakes or language variants may require user confirmation in a future episode/source selector.

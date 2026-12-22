@@ -1,97 +1,228 @@
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:video_player/video_player.dart';
+import '../data/animego_service.dart';
+import '../models/anime.dart';
+import 'package:webview_flutter/webview_flutter.dart';
 
-/// Native Android playback via ExoPlayer (through video_player).
-/// Only direct media URLs explicitly authorized for third-party playback are accepted.
+/// Hybrid playback:
+/// - authorized direct media URLs use Android's native video_player backend;
+/// - AnimeGO episode pages are opened in an embedded WebView so the site's
+///   own player and its visible episode/voice controls can work.
+/// Protected streams are not extracted and provider restrictions are not bypassed.
 class PlayerScreen extends StatefulWidget {
   const PlayerScreen({super.key, this.authorizedStreamUrl, this.animeGoPageUrl = ''});
   final String? authorizedStreamUrl;
   final String animeGoPageUrl;
+  final String animeTitle;
 
   @override
   State<PlayerScreen> createState() => _PlayerScreenState();
 }
 
 class _PlayerScreenState extends State<PlayerScreen> {
-  VideoPlayerController? controller;
-  String? error;
+  VideoPlayerController? _video;
+  WebViewController? _web;
+  String? _error;
+  int _progress = 0;
+  bool _webReady = false;
+  late String _pageUrl;
+
+  bool get _hasPage => _isAnimeGoPage(Uri.tryParse(_pageUrl));
+
+  bool _isAnimeGoPage(Uri? uri) {
+    if (uri == null || uri.scheme != 'https' || uri.host.isEmpty) return false;
+    final host = uri.host.toLowerCase();
+    return host == 'animego.me' || host.endsWith('.animego.me') ||
+        host == 'animego.org' || host.endsWith('.animego.org');
+  }
 
   @override
   void initState() {
     super.initState();
-    final raw = widget.authorizedStreamUrl;
-    if (raw != null && (raw.startsWith('https://') || raw.startsWith('http://'))) {
-      controller = VideoPlayerController.networkUrl(Uri.parse(raw))
-        ..initialize().then((_) {
-          if (mounted) setState(() {});
-        }).catchError((e) {
-          if (mounted) setState(() => error = 'Не удалось запустить видео: $e');
-        });
+    _pageUrl = widget.animeGoPageUrl;
+    _startPlayback();
+  }
+
+  Future<void> _startPlayback() async {
+    final raw = widget.authorizedStreamUrl?.trim();
+    final uri = raw == null ? null : Uri.tryParse(raw);
+    if (uri != null && (uri.scheme == 'https' || uri.scheme == 'http') && uri.host.isNotEmpty) {
+      final controller = VideoPlayerController.networkUrl(uri);
+      _video = controller;
+      try {
+        await controller.initialize();
+        if (!mounted) return;
+        setState(() {});
+        await controller.play();
+        return;
+      } catch (e) {
+        await controller.dispose();
+        _video = null;
+        if (mounted) setState(() => _error = 'Не удалось запустить прямой поток: $e');
+      }
     }
+    if (!_hasPage && widget.animeTitle.trim().isNotEmpty) {
+      await _resolveAnimeGoPage();
+    }
+    await _openAnimeGoPage();
+  }
+
+  String _normalizeTitle(String value) => value
+      .toLowerCase()
+      .replaceAll(RegExp(r'[^a-zа-яё0-9]+', unicode: true), ' ')
+      .trim();
+
+  Future<void> _resolveAnimeGoPage() async {
+    final service = AnimeGoService();
+    try {
+      final results = await service.search(widget.animeTitle);
+      if (results.isEmpty) return;
+      final wanted = _normalizeTitle(widget.animeTitle);
+      Anime? best;
+      for (final item in results) {
+        if (_normalizeTitle(item.title) == wanted) {
+          best = item;
+          break;
+        }
+      }
+      best ??= results.first;
+      if (mounted) setState(() => _pageUrl = best!.animeGoUrl);
+    } catch (e) {
+      if (mounted) setState(() => _error = 'Не удалось найти страницу на AnimeGO: $e');
+    } finally {
+      service.dispose();
+    }
+  }
+
+  Future<void> _openAnimeGoPage() async {
+    if (!_hasPage) {
+      if (mounted) setState(() => _error ??= 'Ссылка на страницу AnimeGO отсутствует или имеет неподдерживаемый адрес.');
+      return;
+    }
+    final controller = WebViewController();
+    await controller.setJavaScriptMode(JavaScriptMode.unrestricted);
+    await controller.setBackgroundColor(Colors.black);
+    await controller.setNavigationDelegate(NavigationDelegate(
+      onProgress: (value) { if (mounted) setState(() => _progress = value); },
+      onPageStarted: (_) { if (mounted) setState(() { _webReady = false; _error = null; }); },
+      onPageFinished: (_) { if (mounted) setState(() { _webReady = true; _progress = 100; }); },
+      onWebResourceError: (error) {
+        if (error.isForMainFrame == true && mounted) setState(() => _error = 'Ошибка загрузки страницы: ${error.description}');
+      },
+      onNavigationRequest: (request) {
+        final next = Uri.tryParse(request.url);
+        if (next == null) return NavigationDecision.prevent;
+        // Keep HTTPS/HTTP navigation available for the site's own player,
+        // embeds and CDN media. Non-web schemes are blocked for safety.
+        if (next.scheme == 'https' || next.scheme == 'http') return NavigationDecision.navigate;
+        return NavigationDecision.prevent;
+      },
+    ));
+    _web = controller;
+    if (mounted) setState(() { _error = null; _progress = 0; });
+    try {
+      await controller.loadRequest(Uri.parse(_pageUrl), headers: const {
+        'Accept-Language': 'ru-RU,ru;q=0.9,en;q=0.7',
+      });
+    } catch (e) {
+      if (mounted) setState(() => _error = 'Не удалось загрузить AnimeGO: $e');
+    }
+  }
+
+  Future<void> _retry() async {
+    setState(() { _error = null; _progress = 0; });
+    if (_web != null) {
+      await _web!.reload();
+    } else {
+      await _openAnimeGoPage();
+    }
+  }
+
+  Future<bool> _goBackInWeb() async {
+    final web = _web;
+    if (web != null && await web.canGoBack()) {
+      await web.goBack();
+      return true;
+    }
+    return false;
+  }
+
+  Future<void> _openInBrowser() async {
+    final uri = Uri.tryParse(_pageUrl);
+    if (_isAnimeGoPage(uri)) await launchUrl(uri!, mode: LaunchMode.externalApplication);
   }
 
   @override
   void dispose() {
-    controller?.dispose();
+    _video?.dispose();
     super.dispose();
   }
 
-  Future<void> _openAnimeGo() async {
-    final uri = Uri.tryParse(widget.animeGoPageUrl);
-    if (uri != null && uri.scheme == 'https' && uri.host.endsWith('animego.me')) {
-      await launchUrl(uri, mode: LaunchMode.externalApplication);
-    }
-  }
-
   @override
-  Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('Плеер AnimeWorld')),
+  Widget build(BuildContext context) {
+    final video = _video;
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, result) async {
+        if (didPop) return;
+        if (!await _goBackInWeb() && context.mounted) Navigator.of(context).pop();
+      },
+      child: Scaffold(
         backgroundColor: Colors.black,
-        body: Center(
-          child: controller == null
-              ? Padding(
-                  padding: const EdgeInsets.all(28),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
+        appBar: AppBar(
+          title: const Text('Плеер AnimeWorld'),
+          backgroundColor: const Color(0xFF090A12),
+          actions: [
+            if (_web != null) IconButton(tooltip: 'Обновить', onPressed: _retry, icon: const Icon(Icons.refresh)),
+            if (_hasPage) IconButton(tooltip: 'Открыть в браузере', onPressed: _openInBrowser, icon: const Icon(Icons.open_in_browser)),
+          ],
+        ),
+        body: video != null && video.value.isInitialized
+            ? Center(child: AspectRatio(
+                aspectRatio: video.value.aspectRatio,
+                child: Stack(alignment: Alignment.bottomCenter, children: [
+                  VideoPlayer(video),
+                  VideoProgressIndicator(video, allowScrubbing: true),
+                  Positioned(bottom: 24, child: IconButton.filled(
+                    onPressed: () => setState(() => video.value.isPlaying ? video.pause() : video.play()),
+                    icon: Icon(video.value.isPlaying ? Icons.pause : Icons.play_arrow),
+                  )),
+                ]),
+              ))
+            : _web != null
+                ? Stack(children: [
+                    WebViewWidget(controller: _web!),
+                    if (!_webReady && _error == null)
+                      LinearProgressIndicator(value: _progress == 0 ? null : _progress / 100),
+                    if (_error != null) Center(child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Column(mainAxisSize: MainAxisSize.min, children: [
+                        const Icon(Icons.wifi_off_rounded, color: Color(0xFFFF70AA), size: 48),
+                        const SizedBox(height: 14),
+                        Text(_error!, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white70)),
+                        const SizedBox(height: 16),
+                        FilledButton.icon(onPressed: _retry, icon: const Icon(Icons.refresh), label: const Text('Повторить')),
+                        TextButton(onPressed: _openInBrowser, child: const Text('Открыть в браузере')),
+                      ]),
+                    )),
+                  ])
+                : Center(child: Padding(
+                    padding: const EdgeInsets.all(28),
+                    child: Column(mainAxisSize: MainAxisSize.min, children: [
                       const Icon(Icons.play_circle_outline_rounded, size: 64, color: Color(0xFFFF70AA)),
                       const SizedBox(height: 18),
-                      const Text('Нативный плеер AnimeWorld', style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold)),
-                      const SizedBox(height: 9),
-                      Text(
-                        error ?? 'Для нативного воспроизведения нужен прямой HLS, DASH или MP4-поток, который AnimeGO или правообладатель разрешает использовать во внешнем приложении. Ссылка на страницу или iframe не является таким потоком.',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(color: Colors.white.withOpacity(.65), height: 1.5),
-                      ),
-                      if (widget.animeGoPageUrl.isNotEmpty) ...[
-                        const SizedBox(height: 18),
-                        FilledButton.icon(onPressed: _openAnimeGo, icon: const Icon(Icons.open_in_new), label: const Text('Смотреть на AnimeGO')),
-                      ],
+                      const Text('Запускаем AnimeGO', style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold)),
+                      const SizedBox(height: 10),
+                      Text(_error ?? 'Открываем страницу просмотра со встроенным плеером AnimeGO.',
+                        textAlign: TextAlign.center, style: const TextStyle(color: Colors.white70, height: 1.5)),
+                      const SizedBox(height: 18),
+                      if (_hasPage) FilledButton.icon(onPressed: _openAnimeGoPage, icon: const Icon(Icons.play_arrow), label: const Text('Открыть плеер')),
                       const SizedBox(height: 8),
                       OutlinedButton(onPressed: () => Navigator.pop(context), child: const Text('Назад')),
-                    ],
-                  ),
-                )
-              : controller!.value.isInitialized
-                  ? AspectRatio(
-                      aspectRatio: controller!.value.aspectRatio,
-                      child: Stack(
-                        alignment: Alignment.bottomCenter,
-                        children: [
-                          VideoPlayer(controller!),
-                          VideoProgressIndicator(controller!, allowScrubbing: true),
-                          Positioned(
-                            bottom: 24,
-                            child: IconButton.filled(
-                              onPressed: () => setState(() => controller!.value.isPlaying ? controller!.pause() : controller!.play()),
-                              icon: Icon(controller!.value.isPlaying ? Icons.pause : Icons.play_arrow),
-                            ),
-                          ),
-                        ],
-                      ),
-                    )
-                  : const CircularProgressIndicator(),
-        ),
-      );
+                    ]),
+                  )),
+      ),
+    );
+  }
 }
