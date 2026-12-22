@@ -1,14 +1,18 @@
-AnimeWorld launcher icon pack
+AnimeWorld temporary test signing patch
 
-1. Copy the contents of android/app/src/main/res/ into the matching
-   android/app/src/main/res/ directory in the project (merge folders).
-2. In android/app/src/main/AndroidManifest.xml ensure the application tag has:
-   android:icon="@mipmap/ic_launcher"
-   android:roundIcon="@mipmap/ic_launcher_round"
-3. Replace .github/workflows/build-apk.yml with the workflow in this pack.
-4. Commit and push. GitHub Actions will run flutter analyze --no-fatal-infos
-   and then build the release APK.
+Replace these two files in the repository:
+1. android/app/build.gradle
+2. .github/workflows/build-apk.yml
 
-The workflow change makes informational analyzer notices non-fatal. Actual
-warnings/errors still fail the check. It does not claim the Dart sources are
-fully warning-free.
+Commit the changes and run the GitHub Actions workflow.
+
+The workflow creates a temporary test keystore on the GitHub runner, signs
+the release APK, verifies its signature with apksigner, and uploads the APK.
+
+Important:
+- The keystore is temporary and is not stored in the repository.
+- Every workflow run creates a different signing key. APKs from later runs
+  cannot update an earlier installation; uninstall the old test APK first.
+- This is for testing only, not a production Play Store signing setup.
+- I could not push these changes directly because GitHub returned HTTP 403
+  (the connected integration does not have repository write access).

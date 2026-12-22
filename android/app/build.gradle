@@ -17,5 +17,31 @@ android {
         versionCode flutter.versionCode
         versionName flutter.versionName
     }
+
+    signingConfigs {
+        release {
+            def keystorePath = project.findProperty("ANIMEWORLD_KEYSTORE") ?: System.getenv("ANIMEWORLD_KEYSTORE")
+            def storePasswordValue = project.findProperty("ANIMEWORLD_STORE_PASSWORD") ?: System.getenv("ANIMEWORLD_STORE_PASSWORD")
+            def keyAliasValue = project.findProperty("ANIMEWORLD_KEY_ALIAS") ?: System.getenv("ANIMEWORLD_KEY_ALIAS")
+            def keyPasswordValue = project.findProperty("ANIMEWORLD_KEY_PASSWORD") ?: System.getenv("ANIMEWORLD_KEY_PASSWORD")
+            if (keystorePath && storePasswordValue && keyAliasValue && keyPasswordValue) {
+                storeFile file(keystorePath)
+                storePassword storePasswordValue
+                keyAlias keyAliasValue
+                keyPassword keyPasswordValue
+            } else {
+                throw new GradleException("Release signing is not configured. Run the CI test-keystore step or configure a permanent keystore.")
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            signingConfig signingConfigs.release
+            minifyEnabled false
+            shrinkResources false
+        }
+    }
 }
+
 flutter { source "../.." }
