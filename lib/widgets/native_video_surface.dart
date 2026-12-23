@@ -161,7 +161,7 @@ class _NativeVideoSurfaceState extends State<NativeVideoSurface> {
                               controller.setPlaybackSpeed(speed);
                               _showControls();
                             },
-                            itemBuilder: (_) => [0.75, 1, 1.25, 1.5, 2]
+                            itemBuilder: (_) => <double>[0.75, 1.0, 1.25, 1.5, 2.0]
                                 .map((speed) => PopupMenuItem(
                                       value: speed,
                                       child: Text('${speed}x'),
