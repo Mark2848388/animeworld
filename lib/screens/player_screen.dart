@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:video_player/video_player.dart';
+import '../widgets/native_video_surface.dart';
 import '../data/animego_service.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
@@ -238,17 +239,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
           ],
         ),
         body: video != null && video.value.isInitialized
-            ? Center(child: AspectRatio(
-                aspectRatio: video.value.aspectRatio,
-                child: Stack(alignment: Alignment.bottomCenter, children: [
-                  VideoPlayer(video),
-                  VideoProgressIndicator(video, allowScrubbing: true),
-                  Positioned(bottom: 24, child: IconButton.filled(
-                    onPressed: () => setState(() => video.value.isPlaying ? video.pause() : video.play()),
-                    icon: Icon(video.value.isPlaying ? Icons.pause : Icons.play_arrow),
-                  )),
-                ]),
-              ))
+            ? NativeVideoSurface(controller: video)
             : _web != null
                 ? Stack(children: [
                     WebViewWidget(controller: _web!),
