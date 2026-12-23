@@ -2,37 +2,41 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import '../models/anime.dart';
 
+/// Shikimori is the Russian-first metadata API. AniList is a catalogue fallback;
+/// neither service supplies episode video streams.
 class AniListService {
-  static const _endpoint = 'https://graphql.anilist.co';
-  static const _fields = '''
-    id title { userPreferred english romaji } coverImage { large extraLarge }
-    bannerImage description averageScore seasonYear episodes genres status
-  ''';
+  static const _shiki='https://shikimori.one/api/animes';
+  static const _ani='https://graphql.anilist.co';
+  static const _fields='id title { userPreferred english romaji } coverImage { large extraLarge } bannerImage description averageScore seasonYear episodes genres status';
+  final http.Client _client;
+  AniListService({http.Client? client}):_client=client ?? http.Client();
 
-  Future<List<Anime>> trending({int page = 1}) => _query('''
-    query { Page(page: $page, perPage: 18) { media(type: ANIME, sort: TRENDING_DESC, isAdult: false) { $_fields } } }
-  ''');
-
-  Future<List<Anime>> popular({int page = 1}) => _query('''
-    query { Page(page: $page, perPage: 18) { media(type: ANIME, sort: POPULARITY_DESC, isAdult: false) { $_fields } } }
-  ''');
-
-  Future<List<Anime>> search(String text) => _query('''
-    query { Page(page: 1, perPage: 24) { media(type: ANIME, search: ${jsonEncode(text)}, sort: SEARCH_MATCH, isAdult: false) { $_fields } } }
-  ''');
-
-  Future<List<Anime>> _query(String query) async {
-    final response = await http.post(
-      Uri.parse(_endpoint),
-      headers: {'Content-Type': 'application/json', 'Accept': 'application/json'},
-      body: jsonEncode({'query': query}),
-    ).timeout(const Duration(seconds: 20));
-    if (response.statusCode != 200) {
-      throw Exception('AniList вернул ошибку: ${response.statusCode}');
-    }
-    final decoded = jsonDecode(response.body) as Map<String, dynamic>;
-    if (decoded['errors'] != null) throw Exception('Не удалось загрузить каталог AniList');
-    final items = decoded['data']['Page']['media'] as List? ?? [];
-    return items.map((e) => Anime.fromAniList(e as Map<String, dynamic>)).toList();
+  Future<List<Anime>> trending({int page=1}) async {
+    try{return await _shikiList({'limit':'18','page':'$page','order':'ranked','censored':'true'});}
+    catch(_){return _aniList('query { Page(page: $page, perPage: 18) { media(type: ANIME, sort: TRENDING_DESC, isAdult: false) { $_fields } } }');}
   }
+  Future<List<Anime>> popular({int page=1}) async {
+    try{return await _shikiList({'limit':'18','page':'$page','order':'popularity','censored':'true'});}
+    catch(_){return _aniList('query { Page(page: $page, perPage: 18) { media(type: ANIME, sort: POPULARITY_DESC, isAdult: false) { $_fields } } }');}
+  }
+  Future<List<Anime>> search(String text) async {
+    final q=text.trim(); if(q.isEmpty)return [];
+    try{final result=await _shikiList({'limit':'24','search':q,'censored':'true'});if(result.isNotEmpty)return result;}catch(_){}
+    return _aniList('query { Page(page: 1, perPage: 24) { media(type: ANIME, search: ${jsonEncode(q)}, sort: SEARCH_MATCH, isAdult: false) { $_fields } } }');
+  }
+  Future<List<Anime>> _shikiList(Map<String,String> params) async {
+    final r=await _client.get(Uri.parse(_shiki).replace(queryParameters:params),headers:const {'Accept':'application/json','User-Agent':'AnimeWorld/1.2 (Android anime catalogue)'}).timeout(const Duration(seconds:15));
+    if(r.statusCode!=200)throw Exception('Shikimori HTTP ${r.statusCode}');
+    final data=jsonDecode(r.body) as List<dynamic>;
+    return data.whereType<Map<String,dynamic>>().map(Anime.fromShikimori).toList();
+  }
+  Future<List<Anime>> _aniList(String query) async {
+    final r=await _client.post(Uri.parse(_ani),headers:const {'Content-Type':'application/json','Accept':'application/json'},body:jsonEncode({'query':query})).timeout(const Duration(seconds:20));
+    if(r.statusCode!=200)throw Exception('AniList HTTP ${r.statusCode}');
+    final d=jsonDecode(r.body) as Map<String,dynamic>;
+    if(d['errors']!=null)throw Exception('AniList unavailable');
+    final items=d['data']['Page']['media'] as List? ?? [];
+    return items.map((x)=>Anime.fromAniList(x as Map<String,dynamic>)).toList();
+  }
+  void dispose()=>_client.close();
 }
