@@ -43,7 +43,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     'doubleclick.net', 'googlesyndication.com', 'googleadservices.com',
     'adservice.google.com', 'popads.net', 'popcash.net', 'exoclick.com',
     'propellerads.com', 'trafficjunky.net', 'adsterra.com',
-    'ad-maven.com', 'onclicka.com', ' RichAds.com'.trim().toLowerCase(),
+    'ad-maven.com', 'onclicka.com', 'richads.com',
   };
 
   bool _isAdHost(Uri uri) {
@@ -55,7 +55,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     final web = _web;
     if (web == null) return;
     try {
-      await web.runJavaScript(r\'''(() => {
+      await web.runJavaScript(r'''(() => {
         if (window.__animeWorldAdFilterInstalled) return;
         window.__animeWorldAdFilterInstalled = true;
 
@@ -99,7 +99,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
         new MutationObserver(hideAds).observe(document.documentElement, {
           childList: true, subtree: true
         });
-      })();\''');
+      })();''');
     } catch (_) {
       // Some pages disable script execution in embedded frames; playback continues.
     }
