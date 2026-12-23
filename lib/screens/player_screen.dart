@@ -5,7 +5,6 @@ import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'animego_fallback_screen.dart';
-import 'animego_fallback_screen.dart';
 
 class PlayerScreen extends StatefulWidget {
   const PlayerScreen({
