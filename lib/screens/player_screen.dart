@@ -37,6 +37,74 @@ class _PlayerScreenState extends State<PlayerScreen> {
   bool _webReady = false;
   late String _pageUrl;
 
+  // Conservative ad filtering: block known ad destinations and hide only
+  // recognisable advertising containers. Video/CDN hosts remain allowed.
+  static const Set<String> _adHosts = {
+    'doubleclick.net', 'googlesyndication.com', 'googleadservices.com',
+    'adservice.google.com', 'popads.net', 'popcash.net', 'exoclick.com',
+    'propellerads.com', 'trafficjunky.net', 'adsterra.com',
+    'ad-maven.com', 'onclicka.com', ' RichAds.com'.trim().toLowerCase(),
+  };
+
+  bool _isAdHost(Uri uri) {
+    final host = uri.host.toLowerCase();
+    return _adHosts.any((domain) => host == domain || host.endsWith('.$domain'));
+  }
+
+  Future<void> _applyAdFiltering() async {
+    final web = _web;
+    if (web == null) return;
+    try {
+      await web.runJavaScript(r\'''(() => {
+        if (window.__animeWorldAdFilterInstalled) return;
+        window.__animeWorldAdFilterInstalled = true;
+
+        const adSelectors = [
+          'ins.adsbygoogle', '.adsbygoogle', '[id^="google_ads"]',
+          '[id*="ad-container"]', '[class*="ad-container"]',
+          '[id*="advertisement"]', '[class*="advertisement"]',
+          '[id*="banner-ad"]', '[class*="banner-ad"]',
+          'iframe[src*="doubleclick.net"]',
+          'iframe[src*="googlesyndication.com"]',
+          'iframe[src*="googleadservices.com"]',
+          'iframe[src*="popads.net"]', 'iframe[src*="popcash.net"]'
+        ];
+
+        const hideAds = () => {
+          document.querySelectorAll(adSelectors.join(',')).forEach((el) => {
+            // Never hide a video element or an ancestor containing the player.
+            if (el.matches('video') || el.querySelector('video')) return;
+            el.style.setProperty('display', 'none', 'important');
+            el.setAttribute('data-animeworld-ad-hidden', 'true');
+          });
+        };
+
+        // Prevent ad scripts from opening extra tabs/popups from the page.
+        const originalOpen = window.open;
+        window.open = function(url, ...args) {
+          try {
+            const parsed = new URL(url, location.href);
+            const host = parsed.hostname.toLowerCase();
+            const blocked = [
+              'doubleclick.net', 'googlesyndication.com', 'googleadservices.com',
+              'popads.net', 'popcash.net', 'exoclick.com', 'propellerads.com',
+              'trafficjunky.net', 'adsterra.com', 'ad-maven.com', 'onclicka.com'
+            ].some(domain => host === domain || host.endsWith('.' + domain));
+            if (blocked) return null;
+          } catch (_) { return null; }
+          return originalOpen.call(window, url, ...args);
+        };
+
+        hideAds();
+        new MutationObserver(hideAds).observe(document.documentElement, {
+          childList: true, subtree: true
+        });
+      })();\''');
+    } catch (_) {
+      // Some pages disable script execution in embedded frames; playback continues.
+    }
+  }
+
   bool get _hasPage => _isAnimeGoPage(Uri.tryParse(_pageUrl));
 
   bool _isAnimeGoPage(Uri? uri) {
@@ -130,15 +198,18 @@ class _PlayerScreenState extends State<PlayerScreen> {
     await controller.setNavigationDelegate(NavigationDelegate(
       onProgress: (value) { if (mounted) setState(() => _progress = value); },
       onPageStarted: (_) { if (mounted) setState(() { _webReady = false; _error = null; }); },
-      onPageFinished: (_) { if (mounted) setState(() { _webReady = true; _progress = 100; }); },
+      onPageFinished: (_) {
+        _applyAdFiltering();
+        if (mounted) setState(() { _webReady = true; _progress = 100; });
+      },
       onWebResourceError: (error) {
         if (error.isForMainFrame == true && mounted) setState(() => _error = 'Ошибка загрузки страницы: ${error.description}');
       },
       onNavigationRequest: (request) {
         final next = Uri.tryParse(request.url);
         if (next == null) return NavigationDecision.prevent;
-        // Keep HTTPS/HTTP navigation available for the site's own player,
-        // embeds and CDN media. Non-web schemes are blocked for safety.
+        // Block known ad landing domains, but preserve AnimeGO, embeds and CDNs.
+        if (_isAdHost(next)) return NavigationDecision.prevent;
         if (next.scheme == 'https' || next.scheme == 'http') return NavigationDecision.navigate;
         return NavigationDecision.prevent;
       },
