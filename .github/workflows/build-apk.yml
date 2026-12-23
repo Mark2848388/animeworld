@@ -2,6 +2,12 @@ name: Build AnimeWorld APK
 on:
   workflow_dispatch:
   push:
+    paths:
+      - 'lib/**'
+      - 'android/**'
+      - 'pubspec.yaml'
+      - '.github/workflows/build-apk.yml'
+  pull_request:
     branches: [ main, master ]
     paths:
       - 'lib/**'
