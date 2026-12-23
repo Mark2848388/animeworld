@@ -8,7 +8,7 @@ class Anime {
     final cover=p.isEmpty?'':(p.startsWith('http')?p:'https://shikimori.one$p');
     final ru=(j['russian'] ?? '').toString().trim(), name=(j['name'] ?? '').toString().trim();
     final title=ru.isNotEmpty?ru:(name.isNotEmpty?name:'Без названия');
-    final desc=html_parser.parseFragment((j['description'] ?? '').toString()).text.trim();
+    final desc=(html_parser.parseFragment((j['description'] ?? '').toString()).text ?? '').trim();
     final genres=(j['genres'] as List? ?? const []).map((g)=>g is Map?(g['russian'] ?? g['name'] ?? '').toString():g.toString()).where((g)=>g.isNotEmpty).toList();
     final aired=(j['aired_on'] ?? '').toString();
     return Anime(id:j['id'] as int? ?? 0,title:title,cover:cover,banner:cover,description:desc,score:double.tryParse((j['score'] ?? '0').toString()) ?? 0,year:aired.length>=4?aired.substring(0,4):'',episodes:j['episodes'] as int? ?? 0,genres:genres,status:(j['status'] ?? '').toString(),animeGoUrl:'https://animego.me/search/all?q=${Uri.encodeQueryComponent(title)}',altTitles:[name].where((x)=>x.isNotEmpty&&x!=title).toList());
