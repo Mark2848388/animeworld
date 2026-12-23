@@ -49,7 +49,7 @@ class _SearchScreenState extends State<SearchScreen> {
           const Text('Найди свою\nследующую историю',
             style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900, height: 1.12)),
           const SizedBox(height: 8),
-          Text('Поиск по независимому каталогу AniList',
+          Text('Поиск по Shikimori · резервный каталог AniList',
             style: TextStyle(color: Colors.white.withOpacity(.48), fontSize: 12)),
           const SizedBox(height: 18),
           TextField(
