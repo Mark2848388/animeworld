@@ -14,6 +14,9 @@ on:
       - 'android/**'
       - 'pubspec.yaml'
       - '.github/workflows/build-apk.yml'
+concurrency:
+  group: animeworld-build-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
