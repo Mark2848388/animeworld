@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
+import 'animego_fallback_screen.dart';
 
 class PlayerScreen extends StatefulWidget {
   const PlayerScreen({
@@ -46,6 +47,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
     if (initial.isNotEmpty) {
       _urlController.text = initial;
       WidgetsBinding.instance.addPostFrameCallback((_) => _playUrl(initial));
+    } else if (widget.animeGoPageUrl.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _openAnimeGoFallback());
     }
   }
 
@@ -80,7 +83,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
     try {
       await _player.open(Media(source), play: true);
     } catch (e) {
-      if (mounted) setState(() => _error = 'Не удалось открыть источник. Проверь ссылку, формат и доступность файла. $e');
+      if (mounted) {
+        setState(() => _error = 'Не удалось открыть источник. Переключаюсь на AnimeGO. $e');
+        if (widget.animeGoPageUrl.isNotEmpty) { await Future<void>.delayed(const Duration(milliseconds: 350)); if (mounted) await _openAnimeGoFallback(); }
+      }
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -100,53 +106,32 @@ class _PlayerScreenState extends State<PlayerScreen> {
   }
 
   Future<void> _showTracks({required bool subtitles}) async {
-    final tracks = subtitles ? _player.state.tracks.subtitle : _player.state.tracks.audio;
     if (!mounted) return;
-    await showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: const Color(0xFF17131F),
-      showDragHandle: true,
-      builder: (sheetContext) => SafeArea(
-        child: ListView(
-          shrinkWrap: true,
-          padding: const EdgeInsets.fromLTRB(18, 8, 18, 24),
-          children: [
-            Text(subtitles ? 'Субтитры' : 'Аудиодорожка',
-              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
-            const SizedBox(height: 12),
-            ListTile(
-              leading: const Icon(Icons.block_rounded),
-              title: const Text('Автоматически / выключить'),
-              onTap: () async {
-                if (subtitles) {
-                  await _player.setSubtitleTrack(SubtitleTrack.no());
-                } else {
-                  await _player.setAudioTrack(AudioTrack.auto());
-                }
-                if (sheetContext.mounted) Navigator.pop(sheetContext);
-              },
-            ),
-            ...tracks.map((track) => ListTile(
-              leading: Icon(subtitles ? Icons.subtitles_rounded : Icons.audiotrack_rounded,
-                color: const Color(0xFFFF70AA)),
-              title: Text(track.title.isEmpty ? track.language : track.title),
-              subtitle: track.language.isEmpty ? null : Text(track.language),
-              onTap: () async {
-                if (subtitles) {
-                  await _player.setSubtitleTrack(track);
-                } else {
-                  await _player.setAudioTrack(track);
-                }
-                if (sheetContext.mounted) Navigator.pop(sheetContext);
-              },
-            )),
-            if (tracks.isEmpty)
-              const Padding(padding: EdgeInsets.all(18),
-                child: Text('В этом видео дорожки не обнаружены.')),
-          ],
-        ),
-      ),
-    );
+    if (subtitles) {
+      final tracks = _player.state.tracks.subtitle;
+      await showModalBottomSheet<void>(context: context, backgroundColor: const Color(0xFF17131F), showDragHandle: true,
+        builder: (sheetContext) => SafeArea(child: ListView(shrinkWrap: true, padding: const EdgeInsets.all(18), children: [
+          const Text('Субтитры', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+          ListTile(title: const Text('Выключить'), onTap: () async { await _player.setSubtitleTrack(SubtitleTrack.no()); if(sheetContext.mounted) Navigator.pop(sheetContext); }),
+          ...tracks.map((track) => ListTile(title: Text((track.title ?? '').isEmpty ? (track.language ?? 'Субтитры') : track.title!), subtitle: (track.language ?? '').isEmpty ? null : Text(track.language!), onTap: () async { await _player.setSubtitleTrack(track); if(sheetContext.mounted) Navigator.pop(sheetContext); })),
+          if(tracks.isEmpty) const Padding(padding: EdgeInsets.all(16), child: Text('Субтитры не обнаружены.')),
+        ])));
+    } else {
+      final tracks = _player.state.tracks.audio;
+      await showModalBottomSheet<void>(context: context, backgroundColor: const Color(0xFF17131F), showDragHandle: true,
+        builder: (sheetContext) => SafeArea(child: ListView(shrinkWrap: true, padding: const EdgeInsets.all(18), children: [
+          const Text('Аудиодорожка', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+          ListTile(title: const Text('Автоматически'), onTap: () async { await _player.setAudioTrack(AudioTrack.auto()); if(sheetContext.mounted) Navigator.pop(sheetContext); }),
+          ...tracks.map((track) => ListTile(title: Text((track.title ?? '').isEmpty ? (track.language ?? 'Аудио') : track.title!), subtitle: (track.language ?? '').isEmpty ? null : Text(track.language!), onTap: () async { await _player.setAudioTrack(track); if(sheetContext.mounted) Navigator.pop(sheetContext); })),
+          if(tracks.isEmpty) const Padding(padding: EdgeInsets.all(16), child: Text('Аудиодорожки не обнаружены.')),
+        ])));
+    }
+  }
+
+  Future<void> _openAnimeGoFallback() async {
+    final url = widget.animeGoPageUrl.trim();
+    if (url.isEmpty || !mounted) return;
+    await Navigator.of(context).push(MaterialPageRoute(builder: (_) => AnimeGoFallbackScreen(url: url, animeTitle: widget.animeTitle)));
   }
 
   Future<void> _pickSubtitle() async {
