@@ -1,17 +1,10 @@
+import 'dart:async';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:webview_flutter_android/webview_flutter_android.dart';
-import 'package:url_launcher/url_launcher.dart';
-import 'package:video_player/video_player.dart';
-import '../widgets/native_video_surface.dart';
-import '../data/animego_service.dart';
-import 'package:webview_flutter/webview_flutter.dart';
+import 'package:media_kit/media_kit.dart';
+import 'package:media_kit_video/media_kit_video.dart';
 
-/// Hybrid playback:
-/// - authorized direct media URLs use Android's native video_player backend;
-/// - AnimeGO episode pages are opened in an embedded WebView so the site's
-///   own player and its visible episode/voice controls can work.
-/// Protected streams are not extracted and provider restrictions are not bypassed.
 class PlayerScreen extends StatefulWidget {
   const PlayerScreen({
     super.key,
@@ -20,6 +13,7 @@ class PlayerScreen extends StatefulWidget {
     this.animeTitle = '',
     this.altTitles = const [],
   });
+
   final String? authorizedStreamUrl;
   final String animeGoPageUrl;
   final String animeTitle;
@@ -30,320 +24,406 @@ class PlayerScreen extends StatefulWidget {
 }
 
 class _PlayerScreenState extends State<PlayerScreen> {
-  VideoPlayerController? _video;
-  WebViewController? _web;
+  late final Player _player;
+  late final VideoController _videoController;
+  final TextEditingController _urlController = TextEditingController();
+  StreamSubscription<String>? _errorSubscription;
   String? _error;
-  int _progress = 0;
-  bool _webReady = false;
-  late String _pageUrl;
-
-  // Conservative ad filtering: block known ad destinations and hide only
-  // recognisable advertising containers. Video/CDN hosts remain allowed.
-  static const Set<String> _adHosts = {
-    'doubleclick.net', 'googlesyndication.com', 'googleadservices.com',
-    'adservice.google.com', 'popads.net', 'popcash.net', 'exoclick.com',
-    'propellerads.com', 'trafficjunky.net', 'adsterra.com',
-    'ad-maven.com', 'onclicka.com', 'richads.com',
-  };
-
-  bool _isAdHost(Uri uri) {
-    final host = uri.host.toLowerCase();
-    return _adHosts.any((domain) => host == domain || host.endsWith('.$domain'));
-  }
-
-  Future<void> _applyAdFiltering() async {
-    final web = _web;
-    if (web == null) return;
-    try {
-      await web.runJavaScript(r'''(() => {
-        if (window.__animeWorldAdFilterInstalled) return;
-        window.__animeWorldAdFilterInstalled = true;
-
-        const adSelectors = [
-          'ins.adsbygoogle', '.adsbygoogle', '[id^="google_ads"]',
-          '[id*="ad-container"]', '[class*="ad-container"]',
-          '[id*="advertisement"]', '[class*="advertisement"]',
-          '[id*="banner-ad"]', '[class*="banner-ad"]',
-          'iframe[src*="doubleclick.net"]',
-          'iframe[src*="googlesyndication.com"]',
-          'iframe[src*="googleadservices.com"]',
-          'iframe[src*="popads.net"]', 'iframe[src*="popcash.net"]'
-        ];
-
-        const hideAds = () => {
-          document.querySelectorAll(adSelectors.join(',')).forEach((el) => {
-            // Never hide a video element or an ancestor containing the player.
-            if (el.matches('video') || el.querySelector('video')) return;
-            el.style.setProperty('display', 'none', 'important');
-            el.setAttribute('data-animeworld-ad-hidden', 'true');
-          });
-        };
-
-        // Prevent ad scripts from opening extra tabs/popups from the page.
-        const originalOpen = window.open;
-        window.open = function(url, ...args) {
-          try {
-            const parsed = new URL(url, location.href);
-            const host = parsed.hostname.toLowerCase();
-            const blocked = [
-              'doubleclick.net', 'googlesyndication.com', 'googleadservices.com',
-              'popads.net', 'popcash.net', 'exoclick.com', 'propellerads.com',
-              'trafficjunky.net', 'adsterra.com', 'ad-maven.com', 'onclicka.com'
-            ].some(domain => host === domain || host.endsWith('.' + domain));
-            if (blocked) return null;
-          } catch (_) { return null; }
-          return originalOpen.call(window, url, ...args);
-        };
-
-        hideAds();
-        new MutationObserver(hideAds).observe(document.documentElement, {
-          childList: true, subtree: true
-        });
-      })();''');
-    } catch (_) {
-      // Some pages disable script execution in embedded frames; playback continues.
-    }
-  }
-
-  bool get _hasPage => _isAnimeGoPage(Uri.tryParse(_pageUrl));
-
-  bool _isAnimeGoPage(Uri? uri) {
-    if (uri == null || uri.scheme != 'https' || uri.host.isEmpty) return false;
-    final host = uri.host.toLowerCase();
-    return host == 'animego.me' || host.endsWith('.animego.me') ||
-        host == 'animego.org' || host.endsWith('.animego.org');
-  }
+  String? _sourceLabel;
+  bool _loading = false;
+  bool _fullscreen = false;
+  double _rate = 1.0;
 
   @override
   void initState() {
     super.initState();
-    _pageUrl = widget.animeGoPageUrl;
-    _startPlayback();
-  }
-
-  Future<void> _startPlayback() async {
-    final raw = widget.authorizedStreamUrl?.trim();
-    final uri = raw == null ? null : Uri.tryParse(raw);
-    if (uri != null && (uri.scheme == 'https' || uri.scheme == 'http') && uri.host.isNotEmpty) {
-      final controller = VideoPlayerController.networkUrl(uri);
-      _video = controller;
-      try {
-        await controller.initialize();
-        if (!mounted) return;
-        setState(() {});
-        await controller.play();
-        return;
-      } catch (e) {
-        await controller.dispose();
-        _video = null;
-        if (mounted) setState(() => _error = 'Не удалось запустить прямой поток: $e');
-      }
-    }
-    if (!_hasPage && widget.animeTitle.trim().isNotEmpty) {
-      await _resolveAnimeGoPage();
-    }
-    await _openAnimeGoPage();
-  }
-
-  String _normalizeTitle(String value) => value
-      .toLowerCase()
-      .replaceAll(RegExp(r'[^a-zа-яё0-9]+', unicode: true), ' ')
-      .trim();
-
-  /// Ищет страницу по всем известным названиям. Если точного совпадения нет,
-  /// открывает поиск AnimeGO, чтобы не включить другое аниме.
-  Future<void> _resolveAnimeGoPage() async {
-    final titles = <String>{widget.animeTitle, ...widget.altTitles}
-        .where((t) => t.trim().isNotEmpty)
-        .toList();
-    if (titles.isEmpty) return;
-    final wanted = titles.map(_normalizeTitle).toSet();
-    final service = AnimeGoService();
-    try {
-      for (final title in titles) {
-        try {
-          final results = await service.search(title);
-          for (final item in results) {
-            if (wanted.contains(_normalizeTitle(item.title))) {
-              _pageUrl = item.animeGoUrl;
-              return;
-            }
-          }
-        } catch (_) {
-          // Ниже откроется страница поиска в самом плеере.
-        }
-      }
-      _pageUrl = Uri.https('animego.me', '/search/all', {'q': titles.first}).toString();
-    } finally {
-      service.dispose();
+    _player = Player(
+      configuration: const PlayerConfiguration(
+        title: 'AnimeWorld Player',
+        ready: null,
+      ),
+    );
+    _videoController = VideoController(_player);
+    _errorSubscription = _player.stream.error.listen((message) {
+      if (mounted) setState(() => _error = message);
+    });
+    final initial = widget.authorizedStreamUrl?.trim() ?? '';
+    if (initial.isNotEmpty) {
+      _urlController.text = initial;
+      WidgetsBinding.instance.addPostFrameCallback((_) => _playUrl(initial));
     }
   }
 
-  Future<void> _openAnimeGoPage() async {
-    if (!_hasPage) {
-      if (mounted) setState(() => _error ??= 'Ссылка на страницу AnimeGO отсутствует или имеет неподдерживаемый адрес.');
+  Future<void> _playUrl(String value) async {
+    final uri = Uri.tryParse(value.trim());
+    if (uri == null || !{'http', 'https'}.contains(uri.scheme) || uri.host.isEmpty) {
+      setState(() => _error = 'Введи корректную HTTP/HTTPS-ссылку на видео или HLS-плейлист (.m3u8).');
       return;
     }
-    final controller = WebViewController();
-    final platform = controller.platform;
-    if (platform is AndroidWebViewController) {
-      await platform.setMediaPlaybackRequiresUserGesture(false);
-      await platform.setCustomWidgetCallbacks(
-        onShowCustomWidget: _showFullscreen,
-        onHideCustomWidget: _hideFullscreen,
-      );
-    }
-    await controller.setJavaScriptMode(JavaScriptMode.unrestricted);
-    await controller.setBackgroundColor(Colors.black);
-    await controller.setNavigationDelegate(NavigationDelegate(
-      onProgress: (value) { if (mounted) setState(() => _progress = value); },
-      onPageStarted: (_) { if (mounted) setState(() { _webReady = false; _error = null; }); },
-      onPageFinished: (_) {
-        _applyAdFiltering();
-        if (mounted) setState(() { _webReady = true; _progress = 100; });
-      },
-      onWebResourceError: (error) {
-        if (error.isForMainFrame == true && mounted) setState(() => _error = 'Ошибка загрузки страницы: ${error.description}');
-      },
-      onNavigationRequest: (request) {
-        final next = Uri.tryParse(request.url);
-        if (next == null) return NavigationDecision.prevent;
-        // Block known ad landing domains, but preserve AnimeGO, embeds and CDNs.
-        if (_isAdHost(next)) return NavigationDecision.prevent;
-        if (next.scheme == 'https' || next.scheme == 'http') return NavigationDecision.navigate;
-        return NavigationDecision.prevent;
-      },
-    ));
-    _web = controller;
-    if (mounted) setState(() { _error = null; _progress = 0; });
+    await _openSource(value.trim(), label: uri.host);
+  }
+
+  Future<void> _pickVideo() async {
     try {
-      await controller.loadRequest(Uri.parse(_pageUrl), headers: const {
-        'Accept-Language': 'ru-RU,ru;q=0.9,en;q=0.7',
-      });
-    } catch (e) {
-      if (mounted) setState(() => _error = 'Не удалось загрузить AnimeGO: $e');
-    }
-  }
-
-  bool _fullscreen = false;
-
-  void _showFullscreen(Widget view, void Function() onHidden) {
-    if (!mounted || _fullscreen) return;
-    _fullscreen = true;
-    SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
-    SystemChrome.setPreferredOrientations([
-      DeviceOrientation.landscapeLeft,
-      DeviceOrientation.landscapeRight,
-    ]);
-    Navigator.of(context)
-        .push(MaterialPageRoute<void>(
-          builder: (_) => Scaffold(backgroundColor: Colors.black, body: view),
-        ))
-        .then((_) {
-      // Пользователь вышел кнопкой «Назад».
-      if (_fullscreen) {
-        _fullscreen = false;
-        _restoreSystemUi();
-        onHidden();
+      final result = await FilePicker.platform.pickFiles(
+        type: FileType.video,
+        allowMultiple: false,
+        withData: false,
+      );
+      if (result == null || result.files.isEmpty) return;
+      final path = result.files.single.path;
+      if (path == null || path.isEmpty) {
+        setState(() => _error = 'Не удалось получить доступ к выбранному файлу.');
+        return;
       }
+      await _openSource(path, label: result.files.single.name);
+    } catch (e) {
+      if (mounted) setState(() => _error = 'Не удалось открыть файл: $e');
+    }
+  }
+
+  Future<void> _openSource(String source, {required String label}) async {
+    setState(() {
+      _loading = true;
+      _error = null;
+      _sourceLabel = label;
     });
+    try {
+      await _player.open(Media(source), play: true);
+    } catch (e) {
+      if (mounted) setState(() => _error = 'Не удалось открыть источник. Проверь ссылку, формат и доступность файла. $e');
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
   }
 
-  void _hideFullscreen() {
-    if (!mounted || !_fullscreen) return;
-    _fullscreen = false;
-    _restoreSystemUi();
-    Navigator.of(context).pop();
-  }
-
-  void _restoreSystemUi() {
-    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
-    SystemChrome.setPreferredOrientations(DeviceOrientation.values);
-  }
-
-  Future<void> _retry() async {
-    setState(() { _error = null; _progress = 0; });
-    if (_web != null) {
-      await _web!.reload();
+  Future<void> _toggleFullscreen() async {
+    setState(() => _fullscreen = !_fullscreen);
+    if (_fullscreen) {
+      await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+      await SystemChrome.setPreferredOrientations(const [
+        DeviceOrientation.landscapeLeft,
+        DeviceOrientation.landscapeRight,
+      ]);
     } else {
-      await _openAnimeGoPage();
+      await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+      await SystemChrome.setPreferredOrientations(DeviceOrientation.values);
     }
   }
 
-  Future<bool> _goBackInWeb() async {
-    final web = _web;
-    if (web != null && await web.canGoBack()) {
-      await web.goBack();
-      return true;
-    }
-    return false;
+  Future<void> _showTracks({required bool subtitles}) async {
+    final tracks = subtitles ? _player.state.tracks.subtitle : _player.state.tracks.audio;
+    if (!mounted) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: const Color(0xFF17131F),
+      showDragHandle: true,
+      builder: (sheetContext) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          padding: const EdgeInsets.fromLTRB(18, 8, 18, 24),
+          children: [
+            Text(subtitles ? 'Субтитры' : 'Аудиодорожка',
+              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+            const SizedBox(height: 12),
+            ListTile(
+              leading: const Icon(Icons.block_rounded),
+              title: const Text('Выключить'),
+              onTap: () async {
+                if (subtitles) {
+                  await _player.setSubtitleTrack(SubtitleTrack.no());
+                } else {
+                  await _player.setAudioTrack(AudioTrack.auto());
+                }
+                if (sheetContext.mounted) Navigator.pop(sheetContext);
+              },
+            ),
+            ...tracks.map((track) => ListTile(
+              leading: Icon(subtitles ? Icons.subtitles_rounded : Icons.audiotrack_rounded,
+                color: const Color(0xFFFF70AA)),
+              title: Text(track.title.isEmpty ? track.language : track.title),
+              subtitle: track.language.isEmpty ? null : Text(track.language),
+              onTap: () async {
+                if (subtitles) {
+                  await _player.setSubtitleTrack(track);
+                } else {
+                  await _player.setAudioTrack(track);
+                }
+                if (sheetContext.mounted) Navigator.pop(sheetContext);
+              },
+            )),
+            if (tracks.isEmpty)
+              const Padding(
+                padding: EdgeInsets.all(18),
+                child: Text('В этом видео дорожки не обнаружены.'),
+              ),
+          ],
+        ),
+      ),
+    );
   }
 
-  Future<void> _openInBrowser() async {
-    final uri = Uri.tryParse(_pageUrl);
-    if (_isAnimeGoPage(uri)) await launchUrl(uri!, mode: LaunchMode.externalApplication);
+  Future<void> _pickSubtitle() async {
+    final result = await FilePicker.platform.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: ['srt', 'ass', 'ssa', 'vtt'],
+      withData: false,
+    );
+    if (result == null || result.files.isEmpty) return;
+    final path = result.files.single.path;
+    if (path == null) return;
+    await _player.setSubtitleTrack(SubtitleTrack.uri(path, title: result.files.single.name));
   }
 
   @override
   void dispose() {
-    _video?.dispose();
+    _errorSubscription?.cancel();
+    _urlController.dispose();
+    _player.dispose();
+    if (_fullscreen) {
+      SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+      SystemChrome.setPreferredOrientations(DeviceOrientation.values);
+    }
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final video = _video;
+    final playing = _player.stream.playing;
+    final position = _player.stream.position;
+    final duration = _player.stream.duration;
     return PopScope(
-      canPop: false,
-      onPopInvokedWithResult: (didPop, result) async {
-        if (didPop) return;
-        if (!await _goBackInWeb() && context.mounted) Navigator.of(context).pop();
+      onPopInvokedWithResult: (didPop, result) {
+        if (!didPop && _fullscreen) _toggleFullscreen();
       },
       child: Scaffold(
-        backgroundColor: Colors.black,
-        appBar: AppBar(
-          title: const Text('Плеер AnimeWorld'),
-          backgroundColor: const Color(0xFF090A12),
+        backgroundColor: const Color(0xFF08080D),
+        appBar: _fullscreen ? null : AppBar(
+          title: const Text('AnimeWorld Player', style: TextStyle(fontWeight: FontWeight.w800)),
           actions: [
-            if (_web != null) IconButton(tooltip: 'Обновить', onPressed: _retry, icon: const Icon(Icons.refresh)),
-            if (_hasPage) IconButton(tooltip: 'Открыть в браузере', onPressed: _openInBrowser, icon: const Icon(Icons.open_in_browser)),
+            IconButton(
+              tooltip: 'Аудиодорожки',
+              onPressed: () => _showTracks(subtitles: false),
+              icon: const Icon(Icons.audiotrack_rounded),
+            ),
+            IconButton(
+              tooltip: 'Субтитры',
+              onPressed: () => _showTracks(subtitles: true),
+              icon: const Icon(Icons.subtitles_rounded),
+            ),
           ],
         ),
-        body: video != null && video.value.isInitialized
-            ? NativeVideoSurface(controller: video)
-            : _web != null
-                ? Stack(children: [
-                    WebViewWidget(controller: _web!),
-                    if (!_webReady && _error == null)
-                      LinearProgressIndicator(value: _progress == 0 ? null : _progress / 100),
-                    if (_error != null) Center(child: Padding(
-                      padding: const EdgeInsets.all(24),
-                      child: Column(mainAxisSize: MainAxisSize.min, children: [
-                        const Icon(Icons.wifi_off_rounded, color: Color(0xFFFF70AA), size: 48),
-                        const SizedBox(height: 14),
-                        Text(_error!, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white70)),
-                        const SizedBox(height: 16),
-                        FilledButton.icon(onPressed: _retry, icon: const Icon(Icons.refresh), label: const Text('Повторить')),
-                        TextButton(onPressed: _openInBrowser, child: const Text('Открыть в браузере')),
-                      ]),
-                    )),
-                  ])
-                : Center(child: Padding(
-                    padding: const EdgeInsets.all(28),
-                    child: Column(mainAxisSize: MainAxisSize.min, children: [
-                      const Icon(Icons.play_circle_outline_rounded, size: 64, color: Color(0xFFFF70AA)),
-                      const SizedBox(height: 18),
-                      const Text('Запускаем AnimeGO', style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold)),
-                      const SizedBox(height: 10),
-                      Text(_error ?? 'Открываем страницу просмотра со встроенным плеером AnimeGO.',
-                        textAlign: TextAlign.center, style: const TextStyle(color: Colors.white70, height: 1.5)),
-                      const SizedBox(height: 18),
-                      if (_hasPage) FilledButton.icon(onPressed: _openAnimeGoPage, icon: const Icon(Icons.play_arrow), label: const Text('Открыть плеер')),
-                      const SizedBox(height: 8),
-                      OutlinedButton(onPressed: () => Navigator.pop(context), child: const Text('Назад')),
+        body: SafeArea(
+          top: !_fullscreen,
+          child: Column(
+            children: [
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 280),
+                curve: Curves.easeOutCubic,
+                width: double.infinity,
+                color: Colors.black,
+                child: AspectRatio(
+                  aspectRatio: _fullscreen ? 16 / 9 : 16 / 9,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      Video(
+                        controller: _videoController,
+                        controls: NoVideoControls,
+                        fit: BoxFit.contain,
+                      ),
+                      if (_loading)
+                        const Center(child: CircularProgressIndicator(color: Color(0xFFFF70AA))),
+                      if (_sourceLabel == null && !_loading)
+                        Center(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Container(
+                                width: 66,
+                                height: 66,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: const Color(0xFFFF4F9A).withOpacity(.14),
+                                  border: Border.all(color: const Color(0x66FF70AA)),
+                                ),
+                                child: const Icon(Icons.play_arrow_rounded, size: 38, color: Color(0xFFFF70AA)),
+                              ),
+                              const SizedBox(height: 12),
+                              Text(widget.animeTitle.isEmpty ? 'Твой экран просмотра' : widget.animeTitle,
+                                maxLines: 1, overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontWeight: FontWeight.w700)),
+                              const SizedBox(height: 4),
+                              Text('Выбери видеофайл или вставь ссылку',
+                                style: TextStyle(color: Colors.white.withOpacity(.48), fontSize: 12)),
+                            ],
+                          ),
+                        ),
+                      Positioned(
+                        right: 10,
+                        top: 8,
+                        child: IconButton.filledTonal(
+                          tooltip: _fullscreen ? 'Выйти из полного экрана' : 'Полный экран',
+                          onPressed: _toggleFullscreen,
+                          icon: Icon(_fullscreen ? Icons.fullscreen_exit : Icons.fullscreen),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              if (!_fullscreen) Expanded(
+                child: ListView(
+                  padding: const EdgeInsets.fromLTRB(18, 20, 18, 28),
+                  children: [
+                    Text(widget.animeTitle.isEmpty ? 'Смотреть в AnimeWorld' : widget.animeTitle,
+                      style: const TextStyle(fontSize: 23, fontWeight: FontWeight.w900)),
+                    const SizedBox(height: 7),
+                    Text('Собственный плеер • без автоматического перехода на AnimeGO',
+                      style: TextStyle(color: Colors.white.withOpacity(.48), fontSize: 12)),
+                    const SizedBox(height: 20),
+                    TextField(
+                      controller: _urlController,
+                      keyboardType: TextInputType.url,
+                      textInputAction: TextInputAction.go,
+                      onSubmitted: _playUrl,
+                      decoration: InputDecoration(
+                        hintText: 'https://example.com/video.m3u8',
+                        prefixIcon: const Icon(Icons.link_rounded),
+                        suffixIcon: IconButton(
+                          tooltip: 'Запустить ссылку',
+                          onPressed: () => _playUrl(_urlController.text),
+                          icon: const Icon(Icons.play_circle_fill_rounded, color: Color(0xFFFF70AA), size: 28),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    SizedBox(
+                      height: 54,
+                      child: FilledButton.icon(
+                        onPressed: _pickVideo,
+                        icon: const Icon(Icons.video_library_rounded),
+                        label: const Text('Выбрать видео на устройстве'),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: const Color(0xFFFF4F9A),
+                          foregroundColor: Colors.white,
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                        ),
+                      ),
+                    ),
+                    if (_sourceLabel != null) ...[
+                      const SizedBox(height: 14),
+                      Container(
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF17131F),
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(color: const Color(0x33FF70AA)),
+                        ),
+                        child: Row(children: [
+                          const Icon(Icons.play_circle_outline, color: Color(0xFFFF70AA)),
+                          const SizedBox(width: 10),
+                          Expanded(child: Text(_sourceLabel!, maxLines: 1, overflow: TextOverflow.ellipsis)),
+                          IconButton(onPressed: () => _showTracks(subtitles: false), icon: const Icon(Icons.audiotrack)),
+                          IconButton(onPressed: () => _showTracks(subtitles: true), icon: const Icon(Icons.subtitles)),
+                        ]),
+                      ),
+                    ],
+                    const SizedBox(height: 18),
+                    _playbackControls(playing, position, duration),
+                    const SizedBox(height: 16),
+                    Row(children: [
+                      Expanded(child: OutlinedButton.icon(
+                        onPressed: _pickSubtitle,
+                        icon: const Icon(Icons.subtitles_outlined),
+                        label: const Text('Добавить субтитры'),
+                      )),
+                      const SizedBox(width: 10),
+                      PopupMenuButton<double>(
+                        initialValue: _rate,
+                        onSelected: (value) {
+                          setState(() => _rate = value);
+                          _player.setRate(value);
+                        },
+                        itemBuilder: (_) => [0.75, 1.0, 1.25, 1.5, 1.75, 2.0]
+                          .map((value) => PopupMenuItem(value: value, child: Text('${value}×')))
+                          .toList(),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 12),
+                          decoration: BoxDecoration(color: const Color(0xFF17131F), borderRadius: BorderRadius.circular(14)),
+                          child: Text('${_rate}×', style: const TextStyle(fontWeight: FontWeight.w800)),
+                        ),
+                      ),
                     ]),
-                  )),
+                    if (_error != null) ...[
+                      const SizedBox(height: 16),
+                      Container(
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(color: const Color(0x33FF5252), borderRadius: BorderRadius.circular(14)),
+                        child: Text(_error!, style: const TextStyle(color: Color(0xFFFFB4B4))),
+                      ),
+                    ],
+                    const SizedBox(height: 22),
+                    Text('Поддержка зависит от источника. Плеер открывает локальные видео и доступные прямые MP4/HLS-ссылки; защищённые сайты и их внутренние потоки не извлекаются.',
+                      style: TextStyle(color: Colors.white.withOpacity(.38), height: 1.5, fontSize: 11)),
+                  ],
+                ),
+              ),
+              if (_fullscreen) Expanded(child: Center(child: _playbackControls(playing, position, duration))),
+            ],
+          ),
+        ),
       ),
     );
+  }
+
+  Widget _playbackControls(Stream<bool> playing, Stream<Duration> position, Stream<Duration> duration) {
+    return StreamBuilder<Duration>(
+      stream: duration,
+      initialData: _player.state.duration,
+      builder: (context, durationSnapshot) {
+        final total = durationSnapshot.data ?? Duration.zero;
+        return StreamBuilder<Duration>(
+          stream: position,
+          initialData: _player.state.position,
+          builder: (context, positionSnapshot) {
+            final current = positionSnapshot.data ?? Duration.zero;
+            final max = total.inMilliseconds > 0 ? total.inMilliseconds.toDouble() : 1.0;
+            final value = current.inMilliseconds.clamp(0, max.toInt()).toDouble();
+            return Column(children: [
+              Slider(
+                value: value,
+                max: max,
+                activeColor: const Color(0xFFFF70AA),
+                inactiveColor: Colors.white12,
+                onChanged: total == Duration.zero ? null : (v) => _player.seek(Duration(milliseconds: v.round())),
+              ),
+              Row(children: [
+                Text(_format(current), style: const TextStyle(fontSize: 11, color: Colors.white70)),
+                const Spacer(),
+                StreamBuilder<bool>(
+                  stream: playing,
+                  initialData: _player.state.playing,
+                  builder: (context, snapshot) => IconButton.filled(
+                    onPressed: () => _player.playOrPause(),
+                    icon: Icon(snapshot.data == true ? Icons.pause_rounded : Icons.play_arrow_rounded),
+                  ),
+                ),
+                const Spacer(),
+                Text(_format(total), style: const TextStyle(fontSize: 11, color: Colors.white70)),
+              ]),
+            ]);
+          },
+        );
+      },
+    );
+  }
+
+  String _format(Duration value) {
+    String two(int v) => v.toString().padLeft(2, '0');
+    final h = value.inHours;
+    final m = value.inMinutes.remainder(60);
+    final s = value.inSeconds.remainder(60);
+    return h > 0 ? '${two(h)}:${two(m)}:${two(s)}' : '${two(m)}:${two(s)}';
   }
 }
