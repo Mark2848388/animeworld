@@ -37,12 +37,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   @override
   void initState() {
     super.initState();
-    _player = Player(
-      configuration: const PlayerConfiguration(
-        title: 'AnimeWorld Player',
-        ready: null,
-      ),
-    );
+    _player = Player(configuration: const PlayerConfiguration(title: 'AnimeWorld Player'));
     _videoController = VideoController(_player);
     _errorSubscription = _player.stream.error.listen((message) {
       if (mounted) setState(() => _error = message);
@@ -66,9 +61,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   Future<void> _pickVideo() async {
     try {
       final result = await FilePicker.platform.pickFiles(
-        type: FileType.video,
-        allowMultiple: false,
-        withData: false,
+        type: FileType.video, allowMultiple: false, withData: false,
       );
       if (result == null || result.files.isEmpty) return;
       final path = result.files.single.path;
@@ -83,11 +76,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   }
 
   Future<void> _openSource(String source, {required String label}) async {
-    setState(() {
-      _loading = true;
-      _error = null;
-      _sourceLabel = label;
-    });
+    setState(() { _loading = true; _error = null; _sourceLabel = label; });
     try {
       await _player.open(Media(source), play: true);
     } catch (e) {
@@ -102,8 +91,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     if (_fullscreen) {
       await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
       await SystemChrome.setPreferredOrientations(const [
-        DeviceOrientation.landscapeLeft,
-        DeviceOrientation.landscapeRight,
+        DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight,
       ]);
     } else {
       await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
@@ -128,7 +116,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
             const SizedBox(height: 12),
             ListTile(
               leading: const Icon(Icons.block_rounded),
-              title: const Text('Выключить'),
+              title: const Text('Автоматически / выключить'),
               onTap: () async {
                 if (subtitles) {
                   await _player.setSubtitleTrack(SubtitleTrack.no());
@@ -153,10 +141,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
               },
             )),
             if (tracks.isEmpty)
-              const Padding(
-                padding: EdgeInsets.all(18),
-                child: Text('В этом видео дорожки не обнаружены.'),
-              ),
+              const Padding(padding: EdgeInsets.all(18),
+                child: Text('В этом видео дорожки не обнаружены.')),
           ],
         ),
       ),
@@ -193,6 +179,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     final position = _player.stream.position;
     final duration = _player.stream.duration;
     return PopScope(
+      canPop: !_fullscreen,
       onPopInvokedWithResult: (didPop, result) {
         if (!didPop && _fullscreen) _toggleFullscreen();
       },
@@ -201,16 +188,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
         appBar: _fullscreen ? null : AppBar(
           title: const Text('AnimeWorld Player', style: TextStyle(fontWeight: FontWeight.w800)),
           actions: [
-            IconButton(
-              tooltip: 'Аудиодорожки',
-              onPressed: () => _showTracks(subtitles: false),
-              icon: const Icon(Icons.audiotrack_rounded),
-            ),
-            IconButton(
-              tooltip: 'Субтитры',
-              onPressed: () => _showTracks(subtitles: true),
-              icon: const Icon(Icons.subtitles_rounded),
-            ),
+            IconButton(tooltip: 'Аудиодорожки', onPressed: () => _showTracks(subtitles: false),
+              icon: const Icon(Icons.audiotrack_rounded)),
+            IconButton(tooltip: 'Субтитры', onPressed: () => _showTracks(subtitles: true),
+              icon: const Icon(Icons.subtitles_rounded)),
           ],
         ),
         body: SafeArea(
@@ -223,53 +204,38 @@ class _PlayerScreenState extends State<PlayerScreen> {
                 width: double.infinity,
                 color: Colors.black,
                 child: AspectRatio(
-                  aspectRatio: _fullscreen ? 16 / 9 : 16 / 9,
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      Video(
-                        controller: _videoController,
-                        controls: NoVideoControls,
-                        fit: BoxFit.contain,
-                      ),
-                      if (_loading)
-                        const Center(child: CircularProgressIndicator(color: Color(0xFFFF70AA))),
-                      if (_sourceLabel == null && !_loading)
-                        Center(
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Container(
-                                width: 66,
-                                height: 66,
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  color: const Color(0xFFFF4F9A).withOpacity(.14),
-                                  border: Border.all(color: const Color(0x66FF70AA)),
-                                ),
-                                child: const Icon(Icons.play_arrow_rounded, size: 38, color: Color(0xFFFF70AA)),
-                              ),
-                              const SizedBox(height: 12),
-                              Text(widget.animeTitle.isEmpty ? 'Твой экран просмотра' : widget.animeTitle,
-                                maxLines: 1, overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(fontWeight: FontWeight.w700)),
-                              const SizedBox(height: 4),
-                              Text('Выбери видеофайл или вставь ссылку',
-                                style: TextStyle(color: Colors.white.withOpacity(.48), fontSize: 12)),
-                            ],
+                  aspectRatio: 16 / 9,
+                  child: Stack(fit: StackFit.expand, children: [
+                    Video(controller: _videoController, controls: NoVideoControls, fit: BoxFit.contain),
+                    if (_loading) const Center(child: CircularProgressIndicator(color: Color(0xFFFF70AA))),
+                    if (_sourceLabel == null && !_loading)
+                      Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+                        Container(
+                          width: 66, height: 66,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: const Color(0xFFFF4F9A).withOpacity(.14),
+                            border: Border.all(color: const Color(0x66FF70AA)),
                           ),
+                          child: const Icon(Icons.play_arrow_rounded, size: 38, color: Color(0xFFFF70AA)),
                         ),
-                      Positioned(
-                        right: 10,
-                        top: 8,
-                        child: IconButton.filledTonal(
-                          tooltip: _fullscreen ? 'Выйти из полного экрана' : 'Полный экран',
-                          onPressed: _toggleFullscreen,
-                          icon: Icon(_fullscreen ? Icons.fullscreen_exit : Icons.fullscreen),
-                        ),
+                        const SizedBox(height: 12),
+                        Text(widget.animeTitle.isEmpty ? 'Твой экран просмотра' : widget.animeTitle,
+                          maxLines: 1, overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontWeight: FontWeight.w700)),
+                        const SizedBox(height: 4),
+                        Text('Выбери видеофайл или вставь ссылку',
+                          style: TextStyle(color: Colors.white.withOpacity(.48), fontSize: 12)),
+                      ])),
+                    Positioned(
+                      right: 10, top: 8,
+                      child: IconButton.filledTonal(
+                        tooltip: _fullscreen ? 'Выйти из полного экрана' : 'Полный экран',
+                        onPressed: _toggleFullscreen,
+                        icon: Icon(_fullscreen ? Icons.fullscreen_exit : Icons.fullscreen),
                       ),
-                    ],
-                  ),
+                    ),
+                  ]),
                 ),
               ),
               if (!_fullscreen) Expanded(
@@ -392,8 +358,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
             final value = current.inMilliseconds.clamp(0, max.toInt()).toDouble();
             return Column(children: [
               Slider(
-                value: value,
-                max: max,
+                value: value, max: max,
                 activeColor: const Color(0xFFFF70AA),
                 inactiveColor: Colors.white12,
                 onChanged: total == Duration.zero ? null : (v) => _player.seek(Duration(milliseconds: v.round())),
