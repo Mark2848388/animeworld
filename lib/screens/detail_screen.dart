@@ -69,10 +69,10 @@ class _DetailScreenState extends State<DetailScreen> {
                       child: FilledButton.icon(
                         onPressed: () => Navigator.push(
                           context,
-                          MaterialPageRoute(builder: (_) => PlayerScreen(animeTitle: a.title)),
+                          MaterialPageRoute(builder: (_) => PlayerScreen(animeTitle: a.title, animeGoPageUrl: a.animeGoUrl)),
                         ),
                         icon: const Icon(Icons.play_arrow_rounded),
-                        label: const Text('Открыть плеер AnimeWorld'),
+                        label: const Text('Смотреть'),
                       ),
                     ),
                     const SizedBox(width: 10),
@@ -88,7 +88,7 @@ class _DetailScreenState extends State<DetailScreen> {
                   const Text('ОБ АНИМЕ', style: TextStyle(letterSpacing: 1.5, fontWeight: FontWeight.w800, fontSize: 12)),
                   const SizedBox(height: 9),
                   Text(
-                    a.description.isEmpty ? 'Описание пока недоступно.' : a.description,
+                    a.description.isEmpty ? 'Описание на русском пока недоступно.' : a.description,
                     style: TextStyle(color: Colors.white.withOpacity(.72), height: 1.55, fontSize: 14),
                   ),
                   const SizedBox(height: 24),
@@ -100,7 +100,7 @@ class _DetailScreenState extends State<DetailScreen> {
                     child: const Row(children: [
                       Icon(Icons.info_outline, color: Color(0xFFFF70AA)),
                       SizedBox(width: 10),
-                      Expanded(child: Text('Открой собственный плеер и выбери видео на устройстве или вставь прямую ссылку на доступный MP4/HLS-поток.')),
+                      Expanded(child: Text('Сначала используется собственный плеер для доступных прямых потоков. Если ссылка не найдена или не запускается, AnimeWorld откроет AnimeGO как резервный вариант.')),
                     ]),
                   ),
                 ],
