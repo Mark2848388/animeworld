@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'animego_fallback_screen.dart';
+import 'animego_fallback_screen.dart';
 
 class PlayerScreen extends StatefulWidget {
   const PlayerScreen({
@@ -47,6 +48,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
     if (initial.isNotEmpty) {
       _urlController.text = initial;
       WidgetsBinding.instance.addPostFrameCallback((_) => _playUrl(initial));
+    } else if (widget.animeGoPageUrl.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _openAnimeGoFallback());
     } else if (widget.animeGoPageUrl.isNotEmpty) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _openAnimeGoFallback());
     }
