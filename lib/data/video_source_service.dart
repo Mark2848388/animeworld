@@ -171,7 +171,12 @@ class VideoSourceService {
         final videos = (jsonDecode(response.body)['data'] as List?) ?? [];
         for (final video in videos) {
           if (video is! Map) continue;
-          final licenceId = int.tryParse((video['licence'] ?? '').toString()) ?? 0;
+          // PeerTube returns licence as an object: {"id": 2, "label": "..."}.
+          // Older instances may still return a scalar, so support both shapes.
+          final licenceRaw = video['licence'];
+          final licenceId = licenceRaw is Map
+              ? int.tryParse((licenceRaw['id'] ?? '').toString()) ?? 0
+              : int.tryParse((licenceRaw ?? '').toString()) ?? 0;
           if (licenceId < 2 || licenceId > 8) continue;
           final licence = _peerTubeLicence(licenceId);
           final files = (video['files'] as List?) ?? [];
@@ -183,8 +188,23 @@ class VideoSourceService {
           }
           if (videoUrl.isEmpty) {
             final playlists = (video['streamingPlaylists'] as List?) ?? [];
-            if (playlists.isNotEmpty && playlists.first is Map) {
-              videoUrl = (playlists.first['playlistUrl'] ?? '').toString();
+            for (final playlist in playlists) {
+              if (playlist is! Map) continue;
+              final playlistUrl = (playlist['playlistUrl'] ?? '').toString();
+              if (playlistUrl.startsWith('https://')) {
+                videoUrl = playlistUrl;
+                break;
+              }
+              final playlistFiles = (playlist['files'] as List?) ?? [];
+              for (final file in playlistFiles) {
+                if (file is! Map) continue;
+                final candidate = (file['fileUrl'] ?? '').toString();
+                if (candidate.startsWith('https://')) {
+                  videoUrl = candidate;
+                  break;
+                }
+              }
+              if (videoUrl.isNotEmpty) break;
             }
           }
           if (!videoUrl.startsWith('https://')) continue;
