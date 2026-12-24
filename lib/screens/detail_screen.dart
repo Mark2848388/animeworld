@@ -69,7 +69,7 @@ class _DetailScreenState extends State<DetailScreen> {
                       child: FilledButton.icon(
                         onPressed: () => Navigator.push(
                           context,
-                          MaterialPageRoute(builder: (_) => PlayerScreen(animeTitle: a.title, animeGoPageUrl: a.animeGoUrl)),
+                          MaterialPageRoute(builder: (_) => PlayerScreen(animeTitle: a.title, altTitles: a.altTitles)),
                         ),
                         icon: const Icon(Icons.play_arrow_rounded),
                         label: const Text('Смотреть'),
@@ -100,7 +100,7 @@ class _DetailScreenState extends State<DetailScreen> {
                     child: const Row(children: [
                       Icon(Icons.info_outline, color: Color(0xFFFF70AA)),
                       SizedBox(width: 10),
-                      Expanded(child: Text('Сначала используется собственный плеер для доступных прямых потоков. Если ссылка не найдена или не запускается, AnimeWorld откроет AnimeGO как резервный вариант.')),
+                      Expanded(child: Text('AnimeWorld сначала ищет видео в Internet Archive, затем проверяет открытые медиатеки. Воспроизведение идёт во встроенном плеере только для доступных прямых видеофайлов.')),
                     ]),
                   ),
                 ],
