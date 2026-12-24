@@ -26,6 +26,8 @@ class ExternalPlayerService {
     throw Exception('Не удалось сопоставить аниме с AniList. Попробуй альтернативное название.');
   }
 
+  Future<int> resolveId({required String title, List<String> alternatives = const []}) => _aniListId(title, alternatives);
+
   Future<List<WatchEpisode>> episodes({required String title, List<String> alternatives = const []}) async {
     final id = await _aniListId(title, alternatives);
     final r = await _client.get(Uri.https('ani.pm','/api/partner/v1/series/$id'))
