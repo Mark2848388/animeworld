@@ -25,7 +25,7 @@ class _EmbedPlayerScreenState extends State<EmbedPlayerScreen> {
       ..setNavigationDelegate(NavigationDelegate(
         onProgress:(v){if(mounted)setState(()=>_progress=v);},
         onPageStarted:(_){if(mounted)setState(()=>_error=null);},
-        onWebResourceError:(e){if(e.isForMainFrame==true && mounted)setState(()=>_error='Плеер не загрузился: \${e.description}');},
+        onWebResourceError:(e){if(e.isForMainFrame==true && mounted)setState(()=>_error='Плеер не загрузился: ${e.description}');},
         onNavigationRequest:(r){final u=Uri.tryParse(r.url);return u!=null && (u.scheme=='https'||u.scheme=='http')?NavigationDecision.navigate:NavigationDecision.prevent;},
       ))
       ..loadRequest(Uri.parse(widget.url));

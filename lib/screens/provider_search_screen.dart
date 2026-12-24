@@ -81,8 +81,8 @@ class _ProviderSearchScreenState extends State<ProviderSearchScreen> {
     Row(children:[const Icon(Icons.record_voice_over,color:Color(0xFFB58BFF)),const SizedBox(width:8),Expanded(child:Text(item.translation,style:const TextStyle(fontWeight:FontWeight.w800))),Text(item.quality,style:TextStyle(color:Colors.white.withOpacity(.45),fontSize:10))]),
     const SizedBox(height:6),Text(item.title,style:TextStyle(color:Colors.white.withOpacity(.65),fontSize:12)),
     const SizedBox(height:10),
-    if(item.episodes.isNotEmpty)Wrap(spacing:6,runSpacing:6,children:item.episodes.map((ep)=>ActionChip(label:Text('\${ep.number} серия'),onPressed:()=>_open('Kodik',ep.url,'\${widget.animeTitle} · \${item.translation}'))).toList())
-    else SizedBox(width:double.infinity,child:FilledButton.icon(onPressed:()=>_open('Kodik',item.url,'\${widget.animeTitle} · \${item.translation}'),icon:const Icon(Icons.play_arrow),label:const Text('Открыть плеер'))),
+    if(item.episodes.isNotEmpty)Wrap(spacing:6,runSpacing:6,children:item.episodes.map((ep)=>ActionChip(label:Text('${ep.number} серия'),onPressed:()=>_open('Kodik',ep.url,'${widget.animeTitle} · ${item.translation}'))).toList())
+    else SizedBox(width:double.infinity,child:FilledButton.icon(onPressed:()=>_open('Kodik',item.url,'${widget.animeTitle} · ${item.translation}'),icon:const Icon(Icons.play_arrow),label:const Text('Открыть плеер'))),
   ]));
   Widget _notice(String value,bool error)=>Container(margin:const EdgeInsets.only(bottom:10),padding:const EdgeInsets.all(12),decoration:BoxDecoration(color:error?const Color(0x22FF5252):const Color(0xFF171725),borderRadius:BorderRadius.circular(13)),child:Text(value,style:TextStyle(color:error?const Color(0xFFFFB4B4):Colors.white60,fontSize:12)));
 }
