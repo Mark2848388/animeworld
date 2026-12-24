@@ -1,5 +1,15 @@
 allprojects { repositories { google(); mavenCentral() } }
 rootProject.buildDir = "../build"
 subprojects { project.buildDir = "${rootProject.buildDir}/${project.name}" }
+// Some Flutter plugins (including file_picker) declare an older compileSdk.
+// Raise Android library modules as well as :app to satisfy their AAR metadata.
+subprojects {
+    afterEvaluate { project ->
+        def androidExtension = project.extensions.findByName("android")
+        if (androidExtension != null) {
+            androidExtension.compileSdkVersion(36)
+        }
+    }
+}
 subprojects { project.evaluationDependsOn(":app") }
 tasks.register("clean", Delete) { delete rootProject.buildDir }

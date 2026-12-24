@@ -2,12 +2,21 @@ name: Build AnimeWorld APK
 on:
   workflow_dispatch:
   push:
+    paths:
+      - 'lib/**'
+      - 'android/**'
+      - 'pubspec.yaml'
+      - '.github/workflows/build-apk.yml'
+  pull_request:
     branches: [ main, master ]
     paths:
       - 'lib/**'
       - 'android/**'
       - 'pubspec.yaml'
       - '.github/workflows/build-apk.yml'
+concurrency:
+  group: animeworld-build-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
@@ -31,6 +40,8 @@ jobs:
             cp /tmp/wrapper.properties android/gradle/wrapper/gradle-wrapper.properties
           fi
           chmod +x android/gradlew
+      - name: Install Android SDK 36
+        run: yes | "${ANDROID_SDK_ROOT:-$ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null && "${ANDROID_SDK_ROOT:-$ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36"
       - name: Install dependencies
         run: flutter pub get
       - name: Analyze Dart code
