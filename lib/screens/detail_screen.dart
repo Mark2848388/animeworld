@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import '../data/library_store.dart';
 import '../models/anime.dart';
-import 'player_screen.dart';
+import 'provider_search_screen.dart';
 import '../widgets/anime_cover.dart';
 
 class DetailScreen extends StatefulWidget {
@@ -69,7 +69,7 @@ class _DetailScreenState extends State<DetailScreen> {
                       child: FilledButton.icon(
                         onPressed: () => Navigator.push(
                           context,
-                          MaterialPageRoute(builder: (_) => PlayerScreen(animeTitle: a.title, altTitles: a.altTitles)),
+                          MaterialPageRoute(builder: (_) => ProviderSearchScreen(animeTitle: a.title, altTitles: a.altTitles)),
                         ),
                         icon: const Icon(Icons.play_arrow_rounded),
                         label: const Text('Смотреть'),
@@ -100,7 +100,7 @@ class _DetailScreenState extends State<DetailScreen> {
                     child: const Row(children: [
                       Icon(Icons.info_outline, color: Color(0xFFFF70AA)),
                       SizedBox(width: 10),
-                      Expanded(child: Text('AnimeWorld сначала ищет видео в Internet Archive, затем проверяет открытые медиатеки. Воспроизведение идёт во встроенном плеере только для доступных прямых видеофайлов.')),
+                      Expanded(child: Text('Выбирай озвучку и серию из доступных провайдеров. Плеер откроется прямо внутри AnimeWorld.')),
                     ]),
                   ),
                 ],
