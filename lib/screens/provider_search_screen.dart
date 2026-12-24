@@ -15,7 +15,7 @@ class _ProviderSearchScreenState extends State<ProviderSearchScreen> {
   String _track='sub';
   @override void initState(){super.initState();_load();}
   Future<void> _load() async {
-    setState(()=>{_loading=true;_error=null;});
+    setState(() { _loading = true; _error = null; });
     try {
       final episodes=await _api.episodes(title:widget.animeTitle,alternatives:widget.altTitles);
       if(mounted)setState(()=>_episodes=episodes);
