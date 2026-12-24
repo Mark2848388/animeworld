@@ -92,14 +92,25 @@ class _PlayerScreenState extends State<PlayerScreen> {
     }
   }
 
-  Future<void> _openSource(String source, {required String label}) async {
+  Future<void> _openSource(String source, {required String label, bool tryNext = false}) async {
     setState(() { _loading = true; _error = null; _sourceLabel = label; });
+    var opened = false;
     try {
       await _player.open(Media(source), play: true);
-    } catch (e) {
-      if (mounted) {
-        setState(() => _error = 'Этот источник не открылся. Попробуй следующий найденный вариант. $e');
+      opened = true;
+    } catch (error) {
+      if (tryNext) {
+        final index = _sources.indexWhere((item) => item.url == source);
+        for (var i = index + 1; i < _sources.length; i++) {
+          try {
+            await _player.open(Media(_sources[i].url), play: true);
+            if (mounted) setState(() { _sourceLabel = _sources[i].provider; _error = null; });
+            opened = true;
+            break;
+          } catch (_) {}
+        }
       }
+      if (!opened && mounted) setState(() => _error = 'Не удалось открыть источник. ' + error.toString());
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -293,7 +304,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
                           subtitle: Text('${source.provider} · ${source.licence}', maxLines: 2, overflow: TextOverflow.ellipsis,
                             style: TextStyle(color: Colors.white.withOpacity(.45), fontSize: 10)),
                           trailing: const Icon(Icons.play_arrow_rounded),
-                          onTap: () => _openSource(source.url, label: source.provider),
+                          onTap: () => _openSource(source.url, label: source.provider, tryNext: true),
                         ),
                       )),
                     ],
