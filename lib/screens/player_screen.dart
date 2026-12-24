@@ -59,7 +59,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     try {
       final results = await _sourceService.search(widget.animeTitle, widget.altTitles);
       if (mounted) setState(() => _sources = results);
-    } catch (e) {
+    } catch (_) {
       if (mounted) setState(() => _error = 'Не удалось найти открытые видеоисточники. Проверь интернет и повтори поиск.');
     } finally {
       if (mounted) setState(() => _searchingSources = false);
