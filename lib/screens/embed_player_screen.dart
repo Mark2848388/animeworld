@@ -12,9 +12,8 @@ class _EmbedPlayerScreenState extends State<EmbedPlayerScreen> {
   bool _valid() {
     final u=Uri.tryParse(widget.url); if(u==null || u.scheme!='https')return false;
     final h=u.host.toLowerCase();
-    if(widget.provider=='Sibnet')return h=='video.sibnet.ru';
-    if(widget.provider=='Kodik')return ['kodik.info','kodik.biz','kodikplayer.com','kodik.cc'].any((d)=>h==d || h.endsWith('.$d'));
-    return false;
+    const hosts=['video.sibnet.ru','ani.pm','api.aniweeb.net','kuroko.cc','kodik.info','kodik.biz','kodikplayer.com','kodik.cc'];
+    return hosts.any((d)=>h==d || h.endsWith('.$d'));
   }
   @override void initState(){
     super.initState();
@@ -26,7 +25,11 @@ class _EmbedPlayerScreenState extends State<EmbedPlayerScreen> {
         onProgress:(v){if(mounted)setState(()=>_progress=v);},
         onPageStarted:(_){if(mounted)setState(()=>_error=null);},
         onWebResourceError:(e){if(e.isForMainFrame==true && mounted)setState(()=>_error='Плеер не загрузился: ${e.description}');},
-        onNavigationRequest:(r){final u=Uri.tryParse(r.url);return u!=null && (u.scheme=='https'||u.scheme=='http')?NavigationDecision.navigate:NavigationDecision.prevent;},
+        onNavigationRequest:(r){
+          final u=Uri.tryParse(r.url);
+          if(u==null || (u.scheme!='https' && u.scheme!='http'))return NavigationDecision.prevent;
+          return NavigationDecision.navigate;
+        },
       ))
       ..loadRequest(Uri.parse(widget.url));
     _controller=c;
