@@ -249,12 +249,30 @@ class _PlayerScreenState extends State<PlayerScreen> {
                         style: TextStyle(color: Colors.white.withOpacity(.48), fontSize: 12)),
                     ],
                     if (!_searchingSources && _sources.isEmpty && widget.animeTitle.isNotEmpty) ...[
-                      const SizedBox(height: 8),
-                      OutlinedButton.icon(
-                        onPressed: _discoverSources,
-                        icon: const Icon(Icons.refresh_rounded),
-                        label: const Text('Повторить поиск источников'),
+                      Card(
+                        color: const Color(0xFF171725),
+                        child: Padding(
+                          padding: const EdgeInsets.all(14),
+                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            const Row(children: [
+                              Icon(Icons.travel_explore_rounded, color: Color(0xFFB58BFF)),
+                              SizedBox(width: 8),
+                              Text('Видео не найдено', style: TextStyle(fontWeight: FontWeight.w900)),
+                            ]),
+                            const SizedBox(height: 7),
+                            Text('Каталог нашёл аниме, но открытые медиатеки не выдали подходящий видеофайл. Это не ошибка кнопки просмотра.',
+                              style: TextStyle(color: Colors.white.withOpacity(.62), fontSize: 12, height: 1.4)),
+                            const SizedBox(height: 10),
+                            ..._sourceService.diagnostics.entries.where((entry) => entry.key != 'Проверенные названия').map((entry) =>
+                              Padding(padding: const EdgeInsets.only(bottom: 6), child: Text(entry.key + ': ' + entry.value,
+                                style: TextStyle(color: Colors.white.withOpacity(.62), fontSize: 11)))),
+                            if (_sourceService.diagnostics['Проверенные названия'] != null)
+                              Text('Запросы: ' + _sourceService.diagnostics['Проверенные названия']!,
+                                style: TextStyle(color: Colors.white.withOpacity(.42), fontSize: 10)),
+                          ]),
+                        ),
                       ),
+                      OutlinedButton.icon(onPressed: _discoverSources, icon: const Icon(Icons.refresh_rounded), label: const Text('Повторить поиск')),
                     ],
                     if (_sources.isNotEmpty) ...[
                       const SizedBox(height: 20),

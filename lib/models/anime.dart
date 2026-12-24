@@ -17,6 +17,6 @@ class Anime {
     final t=j['title'] as Map<String,dynamic>? ?? {}, c=j['coverImage'] as Map<String,dynamic>? ?? {};
     final en=(t['english'] ?? '').toString(), ro=(t['romaji'] ?? '').toString(), pref=(t['userPreferred'] ?? '').toString();
     final title=pref.isNotEmpty?pref:(en.isNotEmpty?en:ro);
-    return Anime(id:j['id'] as int? ?? 0,title:title.isEmpty?'Без названия':title,cover:(c['extraLarge'] ?? c['large'] ?? '').toString(),banner:(j['bannerImage'] ?? '').toString(),description:(html_parser.parseFragment((j['description'] ?? '').toString()).text ?? '').trim(),score:((j['averageScore'] ?? 0) as num).toDouble()/10,year:j['seasonYear']?.toString() ?? '',episodes:j['episodes'] as int? ?? 0,genres:(j['genres'] as List? ?? []).map((x)=>x.toString()).toList(),status:(j['status'] ?? '').toString(),altTitles:[ro,en].where((x)=>x.isNotEmpty&&x!=title).toList());
+    return Anime(id:j['id'] as int? ?? 0,title:title.isEmpty?'Без названия':title,cover:(c['extraLarge'] ?? c['large'] ?? '').toString(),banner:(j['bannerImage'] ?? '').toString(),description:(html_parser.parseFragment((j['description'] ?? '').toString()).text ?? '').trim(),score:((j['averageScore'] ?? 0) as num).toDouble()/10,year:j['seasonYear']?.toString() ?? '',episodes:j['episodes'] as int? ?? 0,genres:(j['genres'] as List? ?? []).map((x)=>x.toString()).toList(),status:(j['status'] ?? '').toString(),altTitles:[ro,en,(t['native'] ?? '').toString(), ...((j['synonyms'] as List? ?? const []).map((x)=>x.toString()))].where((x)=>x.isNotEmpty&&x!=title).toSet().toList());
   }
 }

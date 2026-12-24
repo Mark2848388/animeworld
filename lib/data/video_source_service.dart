@@ -22,11 +22,13 @@ class VideoSource {
 class VideoSourceService {
   VideoSourceService({http.Client? client}) : _client = client ?? http.Client();
   final http.Client _client;
+  final Map<String, String> diagnostics = {};
 
   Future<List<VideoSource>> search(String title, List<String> altTitles) async {
+    diagnostics.clear();
     final queries = <String>{title.trim(), ...altTitles.map((e) => e.trim())}
         .where((e) => e.length >= 2)
-        .take(3)
+        .take(8)
         .toList();
     final found = <String, VideoSource>{};
 
@@ -36,26 +38,30 @@ class VideoSourceService {
         for (final source in await _searchArchive(query)) {
           found.putIfAbsent(source.url, () => source);
         }
-      } catch (_) {}
+      } catch (error) { diagnostics['Internet Archive'] = 'Ошибка запроса: ' + error.toString(); }
     }
+    diagnostics.putIfAbsent('Internet Archive', () => found.values.any((s) => s.provider == 'Internet Archive') ? 'Видео найдены' : 'Совпадений нет');
     if (found.length < 8) {
       for (final query in queries.take(2)) {
         try {
           for (final source in await _searchCommons(query)) {
             found.putIfAbsent(source.url, () => source);
           }
-        } catch (_) {}
+        } catch (error) { diagnostics['Wikimedia Commons'] = 'Ошибка запроса: ' + error.toString(); }
       }
     }
+    diagnostics.putIfAbsent('Wikimedia Commons', () => found.values.any((s) => s.provider == 'Wikimedia Commons') ? 'Видео найдены' : 'Совпадений нет');
     if (found.length < 12) {
       for (final query in queries.take(2)) {
         try {
           for (final source in await _searchPeerTube(query)) {
             found.putIfAbsent(source.url, () => source);
           }
-        } catch (_) {}
+        } catch (error) { diagnostics['PeerTube'] = 'Ошибка запроса: ' + error.toString(); }
       }
     }
+    diagnostics.putIfAbsent('PeerTube', () => found.values.any((s) => s.provider.startsWith('PeerTube')) ? 'Видео найдены' : 'Совпадений нет');
+    diagnostics['Проверенные названия'] = queries.join(' · ');
     return found.values.take(24).toList();
   }
 
