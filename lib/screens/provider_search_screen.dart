@@ -22,7 +22,7 @@ class _ProviderSearchScreenState extends State<ProviderSearchScreen> {
     if(_hasToken)_search();
   }
   Future<void> _search() async {
-    setState(()=>_loading=true); 
+    setState(()=>{_loading=true;_error=null;}); 
     try { final result=await _api.search(title:widget.animeTitle,altTitles:widget.altTitles); if(mounted)setState(()=>_items=result); }
     catch(e){if(mounted)setState(()=>_error=e.toString().replaceFirst('Exception: ',''));}
     finally{if(mounted)setState(()=>_loading=false);}
