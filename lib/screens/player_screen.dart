@@ -4,19 +4,17 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
-import 'animego_fallback_screen.dart';
+import '../data/video_source_service.dart';
 
 class PlayerScreen extends StatefulWidget {
   const PlayerScreen({
     super.key,
     this.authorizedStreamUrl,
-    this.animeGoPageUrl = '',
     this.animeTitle = '',
     this.altTitles = const [],
   });
 
   final String? authorizedStreamUrl;
-  final String animeGoPageUrl;
   final String animeTitle;
   final List<String> altTitles;
 
@@ -31,6 +29,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
   StreamSubscription<String>? _errorSubscription;
   String? _error;
   String? _sourceLabel;
+  final VideoSourceService _sourceService = VideoSourceService();
+  List<VideoSource> _sources = [];
+  bool _searchingSources = false;
   bool _loading = false;
   bool _fullscreen = false;
   double _rate = 1.0;
@@ -47,10 +48,21 @@ class _PlayerScreenState extends State<PlayerScreen> {
     if (initial.isNotEmpty) {
       _urlController.text = initial;
       WidgetsBinding.instance.addPostFrameCallback((_) => _playUrl(initial));
-    } else if (widget.animeGoPageUrl.isNotEmpty) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _openAnimeGoFallback());
-    } else if (widget.animeGoPageUrl.isNotEmpty) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _openAnimeGoFallback());
+    } else if (widget.animeTitle.trim().isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _discoverSources());
+    }
+  }
+
+  Future<void> _discoverSources() async {
+    if (!mounted) return;
+    setState(() { _searchingSources = true; _error = null; });
+    try {
+      final results = await _sourceService.search(widget.animeTitle, widget.altTitles);
+      if (mounted) setState(() => _sources = results);
+    } catch (e) {
+      if (mounted) setState(() => _error = 'Не удалось найти открытые видеоисточники. Проверь интернет и повтори поиск.');
+    } finally {
+      if (mounted) setState(() => _searchingSources = false);
     }
   }
 
@@ -86,8 +98,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
       await _player.open(Media(source), play: true);
     } catch (e) {
       if (mounted) {
-        setState(() => _error = 'Не удалось открыть источник. Переключаюсь на AnimeGO. $e');
-        if (widget.animeGoPageUrl.isNotEmpty) { await Future<void>.delayed(const Duration(milliseconds: 350)); if (mounted) await _openAnimeGoFallback(); }
+        setState(() => _error = 'Этот источник не открылся. Попробуй следующий найденный вариант. $e');
       }
     } finally {
       if (mounted) setState(() => _loading = false);
@@ -130,12 +141,6 @@ class _PlayerScreenState extends State<PlayerScreen> {
     }
   }
 
-  Future<void> _openAnimeGoFallback() async {
-    final url = widget.animeGoPageUrl.trim();
-    if (url.isEmpty || !mounted) return;
-    await Navigator.of(context).push(MaterialPageRoute(builder: (_) => AnimeGoFallbackScreen(url: url, animeTitle: widget.animeTitle)));
-  }
-
   Future<void> _pickSubtitle() async {
     final result = await FilePicker.platform.pickFiles(
       type: FileType.custom,
@@ -152,6 +157,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   void dispose() {
     _errorSubscription?.cancel();
     _urlController.dispose();
+    _sourceService.dispose();
     _player.dispose();
     if (_fullscreen) {
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
@@ -232,9 +238,47 @@ class _PlayerScreenState extends State<PlayerScreen> {
                     Text(widget.animeTitle.isEmpty ? 'Смотреть в AnimeWorld' : widget.animeTitle,
                       style: const TextStyle(fontSize: 23, fontWeight: FontWeight.w900)),
                     const SizedBox(height: 7),
-                    Text('Собственный плеер • без автоматического перехода на AnimeGO',
+                    Text('Собственный плеер • открытые видеобиблиотеки',
                       style: TextStyle(color: Colors.white.withOpacity(.48), fontSize: 12)),
                     const SizedBox(height: 20),
+                    if (_searchingSources) ...[
+                      const SizedBox(height: 8),
+                      const LinearProgressIndicator(minHeight: 2, color: Color(0xFFFF70AA)),
+                      const SizedBox(height: 8),
+                      Text('Ищем видео в Internet Archive и открытых медиатеках…',
+                        style: TextStyle(color: Colors.white.withOpacity(.48), fontSize: 12)),
+                    ],
+                    if (!_searchingSources && _sources.isEmpty && widget.animeTitle.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      OutlinedButton.icon(
+                        onPressed: _discoverSources,
+                        icon: const Icon(Icons.refresh_rounded),
+                        label: const Text('Повторить поиск источников'),
+                      ),
+                    ],
+                    if (_sources.isNotEmpty) ...[
+                      const SizedBox(height: 20),
+                      const Text('НАЙДЕННЫЕ ВИДЕОИСТОЧНИКИ',
+                        style: TextStyle(fontSize: 11, letterSpacing: 1.3, fontWeight: FontWeight.w800)),
+                      const SizedBox(height: 8),
+                      Text('Internet Archive — основной источник; далее открытые медиатеки. Лицензия указана по данным загрузчика.',
+                        style: TextStyle(color: Colors.white.withOpacity(.42), fontSize: 11, height: 1.4)),
+                      const SizedBox(height: 8),
+                      ..._sources.map((source) => Container(
+                        margin: const EdgeInsets.only(bottom: 8),
+                        decoration: BoxDecoration(color: const Color(0xFF17131F), borderRadius: BorderRadius.circular(14)),
+                        child: ListTile(
+                          dense: true,
+                          leading: const Icon(Icons.play_circle_outline_rounded, color: Color(0xFFFF70AA)),
+                          title: Text(source.title, maxLines: 2, overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
+                          subtitle: Text('${source.provider} · ${source.licence}', maxLines: 2, overflow: TextOverflow.ellipsis,
+                            style: TextStyle(color: Colors.white.withOpacity(.45), fontSize: 10)),
+                          trailing: const Icon(Icons.play_arrow_rounded),
+                          onTap: () => _openSource(source.url, label: source.provider),
+                        ),
+                      )),
+                    ],
                     TextField(
                       controller: _urlController,
                       keyboardType: TextInputType.url,
