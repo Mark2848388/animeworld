@@ -52,7 +52,7 @@ class KodikService {
     for(final q in queries) {
       try {
         final uri=Uri.https('kodik-api.com','/search',{'token':token,'title':q,'types':'anime-serial,anime','limit':'40','with_episodes_data':'true','with_material_data':'true'});
-        final r=await _client.get(uri).timeout(const Duration(seconds:20));
+        final r=await _client.post(uri).timeout(const Duration(seconds:20));
         if(r.statusCode!=200) throw Exception('Kodik API: HTTP ${r.statusCode}');
         final data=jsonDecode(utf8.decode(r.bodyBytes));
         if(data is! Map || data['results'] is! List) throw Exception('Некорректный ответ Kodik API');
